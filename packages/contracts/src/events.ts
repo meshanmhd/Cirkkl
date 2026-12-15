@@ -103,6 +103,7 @@ export type EventDetail = z.infer<typeof EventDetailSchema>;
 
 export const OrgEventDetailSchema = EventDetailSchema.extend({
   orgId: z.string().uuid(),
+  myRole: z.enum(["owner", "manager", "volunteer", "viewer"]).optional(),
 });
 export type OrgEventDetail = z.infer<typeof OrgEventDetailSchema>;
 
@@ -246,6 +247,33 @@ export const ListOrgEventsOutputSchema = z.object({
 });
 export type ListOrgEventsOutput = z.infer<typeof ListOrgEventsOutputSchema>;
 
+export const ManagedEventItemSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  slug: z.string(),
+  date: z.string().nullable(),
+  startDate: z.string().nullable().optional(),
+  endDate: z.string().nullable().optional(),
+  time: z.string().nullable().optional(),
+  endTime: z.string().nullable().optional(),
+  category: z.string().nullable(),
+  status: EventStatusSchema,
+  visibility: EventVisibilitySchema.nullable(),
+  price: EventPriceTypeSchema.nullable(),
+  organisationId: z.string().uuid(),
+  organisationName: z.string(),
+  role: z.enum(["manager", "volunteer", "viewer"]),
+});
+export type ManagedEventItem = z.infer<typeof ManagedEventItemSchema>;
+
+export const ListManagedEventsInputSchema = z.object({});
+export type ListManagedEventsInput = z.infer<typeof ListManagedEventsInputSchema>;
+
+export const ListManagedEventsOutputSchema = z.object({
+  items: z.array(ManagedEventItemSchema),
+});
+export type ListManagedEventsOutput = z.infer<typeof ListManagedEventsOutputSchema>;
+
 export const listEventsOperation: Operation<typeof ListEventsInputSchema, typeof ListEventsOutputSchema> = {
   name: "events.list",
   method: "GET",
@@ -324,4 +352,14 @@ export const listOrgEventsOperation: Operation<typeof ListOrgEventsInputSchema, 
   input: ListOrgEventsInputSchema,
   output: ListOrgEventsOutputSchema,
   errorCodes: ["UNAUTHORIZED", "FORBIDDEN", "INTERNAL_SERVER_ERROR"],
+};
+
+export const listManagedEventsOperation: Operation<typeof ListManagedEventsInputSchema, typeof ListManagedEventsOutputSchema> = {
+  name: "events.listManaged",
+  method: "GET",
+  path: "/api/v1/events/managed",
+  auth: "user",
+  input: ListManagedEventsInputSchema,
+  output: ListManagedEventsOutputSchema,
+  errorCodes: ["UNAUTHORIZED", "INTERNAL_SERVER_ERROR"],
 };

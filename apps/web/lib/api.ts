@@ -41,6 +41,8 @@ import {
   ListEventsInput,
   ListEventsOutput,
   ListEventsOutputSchema,
+  ListManagedEventsOutput,
+  ListManagedEventsOutputSchema,
   ListMembersInput,
   ListMembersOutput,
   ListMembersOutputSchema,
@@ -57,6 +59,7 @@ import {
   LogoutOutputSchema,
   LookupTeammateOutput,
   LookupTeammateOutputSchema,
+  ManagedEventItem,
   MarkAllNotificationsReadOutput,
   MarkAllNotificationsReadOutputSchema,
   MarkNotificationReadOutput,
@@ -112,6 +115,7 @@ export type {
   OrgEventRegistrationItem,
   OrgMemberItem,
   EventRoleMember,
+  ManagedEventItem,
   CreateEventInput,
   UpdateEventBody,
   RegistrationStatus,
@@ -394,6 +398,9 @@ export const api = {
       const query = searchParams.toString();
       const path = `/api/v1/org/events${query ? `?${query}` : ""}`;
       return request<ListOrgEventsOutput>(path, { method: "GET" }, ListOrgEventsOutputSchema);
+    },
+    listManaged: async (): Promise<ListManagedEventsOutput> => {
+      return request<ListManagedEventsOutput>("/api/v1/events/managed", { method: "GET" }, ListManagedEventsOutputSchema);
     },
     getForOrg: async (id: string): Promise<GetForOrgOutput> => {
       const path = `/api/v1/org/events/${encodeURIComponent(id)}`;

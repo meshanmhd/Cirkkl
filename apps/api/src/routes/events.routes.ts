@@ -7,7 +7,7 @@ import {
   UpdateEventStatusInputSchema,
 } from "@cirkkl/contracts";
 import { EventService } from "../services/event.service";
-import { requireOrg } from "./middleware/auth";
+import { requireOrg, requireUser } from "./middleware/auth";
 
 export function createEventsRoutes(eventService: EventService) {
   const router = new Hono();
@@ -17,6 +17,12 @@ export function createEventsRoutes(eventService: EventService) {
     const query = c.req.query();
     const parsed = ListEventsInputSchema.parse(query);
     const result = await eventService.listEvents(parsed, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/managed", requireUser(), async (c) => {
+    const caller = c.get("caller");
+    const result = await eventService.listManagedEvents(caller);
     return c.json(result, 200);
   });
 
@@ -35,7 +41,7 @@ export function createEventsRoutes(eventService: EventService) {
     return c.json(result, 201);
   });
 
-  router.put("/:id", requireOrg(), async (c) => {
+  router.put("/:id", requireUser(), async (c) => {
     const caller = c.get("caller");
     const id = c.req.param("id")!;
     const body = await c.req.json();
@@ -44,14 +50,14 @@ export function createEventsRoutes(eventService: EventService) {
     return c.json(result, 200);
   });
 
-  router.delete("/:id", requireOrg(), async (c) => {
+  router.delete("/:id", requireUser(), async (c) => {
     const caller = c.get("caller");
     const id = c.req.param("id")!;
     const result = await eventService.deleteEvent(id, caller);
     return c.json(result, 200);
   });
 
-  router.patch("/:id/status", requireOrg(), async (c) => {
+  router.patch("/:id/status", requireUser(), async (c) => {
     const caller = c.get("caller");
     const id = c.req.param("id")!;
     const body = await c.req.json();
@@ -74,7 +80,7 @@ export function createOrgEventsRoutes(eventService: EventService) {
     return c.json(result, 200);
   });
 
-  router.get("/:id", requireOrg(), async (c) => {
+  router.get("/:id", requireUser(), async (c) => {
     const caller = c.get("caller");
     const id = c.req.param("id")!;
     const result = await eventService.getForOrg(id, caller);

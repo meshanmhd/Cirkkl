@@ -2,14 +2,19 @@ import {
   EventRepo,
   MemberRepo,
   NotificationRepo,
+  OrganisationRepo,
   ProfileRepo,
   RegistrationRepo,
   TeamRepo,
   TicketRepo,
   TransactionRunner,
 } from "../ports/repositories";
+import { Event } from "../ports/domain";
 import { CallerContext } from "./auth.service";
+import { assertEventManagementAccess, EventAccessRole } from "./event-access";
 import { badRequest, forbidden, notFound } from "../errors";
+
+const MANAGEMENT_ROLES = new Set(["manager", "volunteer", "viewer"]);
 
 export class OrgService {
   constructor(
@@ -20,26 +25,20 @@ export class OrgService {
     private readonly memberRepo: MemberRepo,
     private readonly profileRepo: ProfileRepo,
     private readonly notificationRepo: NotificationRepo,
-    private readonly transactionRunner: TransactionRunner
+    private readonly transactionRunner: TransactionRunner,
+    private readonly orgRepo?: OrganisationRepo
   ) {}
 
-  private async assertOrgOwnsEvent(eventId: string, caller: CallerContext): Promise<void> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
-
-    const event = (await this.eventRepo.findById(eventId)) ?? (await this.eventRepo.findBySlug(eventId));
-    if (!event) {
-      throw notFound("Event not found");
-    }
-
-    if (event.organisationId !== caller.orgId) {
-      throw forbidden("You do not own this event");
-    }
+  private async assertEventAccess(
+    eventId: string,
+    caller: CallerContext,
+    allowedRoles: readonly EventAccessRole[]
+  ): Promise<{ event: Event; role: EventAccessRole }> {
+    return assertEventManagementAccess(eventId, caller, allowedRoles, this.eventRepo, this.memberRepo);
   }
 
   async getEventRegistrations(eventId: string, caller: CallerContext, pagination?: any): Promise<any> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer", "viewer"]);
 
     const result = await this.registrationRepo.findByEvent(eventId, undefined, pagination);
 
@@ -107,7 +106,7 @@ export class OrgService {
     registrationId: string,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; status: "approved" }> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager"]);
 
     return this.transactionRunner.run(async (uow) => {
       const reg = await uow.registrationRepo.findById(registrationId);
@@ -164,7 +163,7 @@ export class OrgService {
     registrationId: string,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; status: "rejected" }> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager"]);
 
     return this.transactionRunner.run(async (uow) => {
       const reg = await uow.registrationRepo.findById(registrationId);
@@ -208,7 +207,7 @@ export class OrgService {
     registrationId: string,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; status: "cancelled" }> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager"]);
 
     return this.transactionRunner.run(async (uow) => {
       const reg = await uow.registrationRepo.findById(registrationId);
@@ -253,7 +252,7 @@ export class OrgService {
     attended: boolean,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; attended: boolean }> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"]);
 
     const reg = await this.registrationRepo.findById(registrationId);
     if (!reg || reg.eventId !== eventId) {
@@ -268,23 +267,28 @@ export class OrgService {
     return { success: true, registrationId, attended };
   }
 
-  async getEventRoles(eventId: string, caller: CallerContext): Promise<{ roles: any[]; availableMembers: any[] }> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+  async getEventRoles(eventId: string, caller: CallerContext): Promise<{ roles: any[]; availableMembers: any[]; orgAdmin: any }> {
+    const { event } = await this.assertEventAccess(eventId, caller, ["owner"]);
 
-    const [roles, membersRes] = await Promise.all([
-      this.eventRepo.findRoles(eventId),
-      this.memberRepo.findManyByOrg(caller.orgId!),
+    const [roles, membersRes, org] = await Promise.all([
+      this.eventRepo.findRoles(event.id),
+      this.memberRepo.findManyByOrg(event.organisationId, undefined, { page: 1, limit: 500 }),
+      this.orgRepo ? this.orgRepo.findById(event.organisationId) : Promise.resolve(null),
     ]);
 
+    const memberByUserId = new Map(membersRes.items.map((m) => [m.userId, m]));
+    const managementRoles = roles.filter((r) => MANAGEMENT_ROLES.has(r.role));
+
     const mappedRoles = await Promise.all(
-      roles.map(async (r) => {
+      managementRoles.map(async (r) => {
         const profile = await this.profileRepo.findByUserId(r.userId);
+        const member = memberByUserId.get(r.userId);
         return {
           id: r.id,
           eventId: r.eventId,
           userId: r.userId,
-          name: profile?.fullName || "Member",
-          email: profile?.email || "",
+          name: profile?.fullName || member?.name || "Member",
+          email: profile?.email || member?.email || "",
           role: r.role,
         };
       })
@@ -297,17 +301,48 @@ export class OrgService {
       email: m.email,
       role: m.role,
       department: m.department,
+      avatarUrl: m.avatarUrl ?? null,
     }));
 
     return {
       roles: mappedRoles,
       availableMembers,
+      orgAdmin: {
+        id: event.organisationId,
+        name: org?.name || event.organizer || "Organisation",
+        email: org?.email || "",
+        role: "admin" as const,
+      },
     };
   }
 
   async createEventRole(eventId: string, userId: string, role: string, caller: CallerContext): Promise<any> {
-    await this.assertOrgOwnsEvent(eventId, caller);
-    const created = await this.eventRepo.assignRole(eventId, userId, role);
+    if (!MANAGEMENT_ROLES.has(role)) {
+      throw badRequest("Role must be manager, volunteer, or viewer");
+    }
+
+    const { event } = await this.assertEventAccess(eventId, caller, ["owner"]);
+
+    const member = await this.memberRepo.findByOrgAndUser(event.organisationId, userId);
+    if (!member) {
+      throw badRequest("Selected user is not a member of this organisation");
+    }
+
+    const created = await this.eventRepo.assignRole(event.id, member.userId, role);
+
+    const org = this.orgRepo ? await this.orgRepo.findById(event.organisationId) : null;
+    const orgName = org?.name || event.organizer || "An organisation";
+    const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
+
+    await this.notificationRepo.create({
+      userId: member.userId,
+      type: "general",
+      title: `Assigned as Event ${roleLabel}`,
+      message: `${orgName} assigned you the ${roleLabel} role for "${event.title}".`,
+      isRead: false,
+      eventId: event.id,
+    });
+
     return {
       roleId: created.id,
       eventId: created.eventId,
@@ -317,8 +352,8 @@ export class OrgService {
   }
 
   async deleteEventRole(eventId: string, roleId: string, caller: CallerContext): Promise<{ success: boolean }> {
-    await this.assertOrgOwnsEvent(eventId, caller);
-    await this.eventRepo.removeRole(eventId, roleId);
+    const { event } = await this.assertEventAccess(eventId, caller, ["owner"]);
+    await this.eventRepo.removeRole(event.id, roleId);
     return { success: true };
   }
 
@@ -377,7 +412,7 @@ export class OrgService {
   }
 
   async scanAttendance(eventId: string, ticketCode: string, caller: CallerContext): Promise<any> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"]);
 
     const trimmed = ticketCode.trim();
     let reg = await this.registrationRepo.findByTicketCode(trimmed);
@@ -424,7 +459,7 @@ export class OrgService {
   }
 
   async confirmAttendance(eventId: string, registrationId: string, caller: CallerContext): Promise<any> {
-    await this.assertOrgOwnsEvent(eventId, caller);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"]);
 
     const reg = await this.registrationRepo.findById(registrationId);
     if (!reg || reg.eventId !== eventId) {

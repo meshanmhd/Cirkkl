@@ -523,7 +523,7 @@ export default function NewEventPage() {
             </div>
             <FormInput label="Visibility">
               <TabSwitcher
-                options={[{ value: "public", label: "Public" }, { value: "private", label: "Private" }]}
+                options={[{ value: "public", label: "Public" }, { value: "unlisted", label: "Unlisted" }, { value: "private", label: "Private" }]}
                 value={form.visibility}
                 onChange={v => set("visibility", v)}
               />

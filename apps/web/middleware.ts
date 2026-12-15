@@ -71,6 +71,7 @@ export async function middleware(request: NextRequest) {
   const isAuthPage = path === "/login" || path === "/signup";
   const isProtectedPage =
     path.startsWith("/dashboard") ||
+    path.startsWith("/manage-events") ||
     path === "/profile" ||
     path === "/notifications" ||
     path === "/verify-org" ||

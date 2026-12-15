@@ -17,9 +17,9 @@ import { useAuth } from "@/lib/auth/context";
 import { signOutAction } from "@/app/actions/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Ticket, ChevronLeft, Bell } from "lucide-react";
+import { ChevronRight, Ticket, ChevronLeft, Bell, ExternalLink } from "lucide-react";
 import { getUserTickets } from "@/app/actions/registration";
-import { api } from "@/lib/api";
+import { api, ManagedEventItem } from "@/lib/api";
 
 interface EventRegistration {
   ticket_code: string;
@@ -98,8 +98,10 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
   
   const [menuOpen, setMenuOpen] = useState(false);
   const [eventsView, setEventsView] = useState(false);
+  const [manageEventsView, setManageEventsView] = useState(false);
   
   const [myEvents, setMyEvents] = useState<EventRegistration[]>([]);
+  const [managedEvents, setManagedEvents] = useState<ManagedEventItem[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   const activeTickets = myEvents.filter(isTicketActive);
@@ -130,6 +132,15 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
     }
   };
 
+  const fetchManagedEvents = async () => {
+    try {
+      const res = await api.events.listManaged();
+      setManagedEvents(res.items || []);
+    } catch {
+      setManagedEvents([]);
+    }
+  };
+
   const fetchUnreadCount = async () => {
     try {
       const res = await api.notifications.unreadCount();
@@ -153,7 +164,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
       const isOrg = authRole === "organisation" || authRole === "organiser";
       const tasks = isOrg
         ? [fetchUnreadCount()]
-        : [fetchRole(), fetchMyEvents(), fetchUnreadCount()];
+        : [fetchRole(), fetchMyEvents(), fetchManagedEvents(), fetchUnreadCount()];
 
       Promise.all(tasks).finally(() => {
         if (mounted) setLoading(false);
@@ -166,6 +177,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
       setUser(null);
       setRole("user");
       setMyEvents([]);
+      setManagedEvents([]);
       setUnreadNotifications(0);
       setLoading(false);
     } else if (authLoading && !initialUser) {
@@ -239,9 +251,15 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
           open={menuOpen} 
           onOpenChange={(open) => {
             setMenuOpen(open);
+            if (open && user && !["organisation", "organiser"].includes(role)) {
+              void fetchManagedEvents();
+            }
             // Reset to profile view when closing
             if (!open) {
-              setTimeout(() => setEventsView(false), 200);
+              setTimeout(() => {
+                setEventsView(false);
+                setManageEventsView(false);
+              }, 200);
             }
           }}
         >
@@ -254,7 +272,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
             </Avatar>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72 rounded-xl border-[#E5E5EA] shadow-xl p-2 bg-white transition-all duration-200">
-            {!eventsView ? (
+            {!eventsView && !manageEventsView ? (
               <>
                 <DropdownMenuGroup>
                   <DropdownMenuLabel className="font-normal px-2 py-2">
@@ -297,6 +315,20 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                       <span>My tickets</span>
                       <ChevronRight size={14} className="text-[#6E6E73]" />
                     </DropdownMenuItem>
+
+                    {managedEvents.length > 0 && (
+                      <DropdownMenuItem
+                        className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex items-center justify-between"
+                        closeOnClick={false}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setManageEventsView(true);
+                        }}
+                      >
+                        <span>Manage Events</span>
+                        <ChevronRight size={14} className="text-[#6E6E73]" />
+                      </DropdownMenuItem>
+                    )}
                     
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]"
@@ -307,12 +339,6 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                     <DropdownMenuItem className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]">
                       Settings
                     </DropdownMenuItem>
-                    
-                    {["host", "admin", "superadmin"].includes(role) && (
-                      <DropdownMenuItem className="cursor-pointer rounded-lg px-2 py-2 text-sm font-medium text-[#cfe467] bg-[#111111] focus:bg-[#222222] focus:text-[#cfe467] mt-1">
-                        Manage Events
-                      </DropdownMenuItem>
-                    )}
                   </>
                 )}
                 <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
@@ -322,6 +348,51 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                 >
                   Log out
                 </DropdownMenuItem>
+              </>
+            ) : manageEventsView ? (
+              <>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="font-normal px-2 py-1.5">
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setManageEventsView(false);
+                        }}
+                        className="w-6 h-6 rounded-md flex items-center justify-center bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E5E5EA] transition-colors shrink-0 cursor-pointer"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <p className="text-sm font-semibold text-[#111111]">Manage Events</p>
+                    </div>
+                  </DropdownMenuLabel>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
+                {managedEvents.length === 0 ? (
+                  <p className="px-2 py-3 text-xs text-[#6E6E73] text-center">No events assigned</p>
+                ) : (
+                  <div className="max-h-64 overflow-y-auto flex flex-col gap-1 py-0.5">
+                    {managedEvents.map((ev) => (
+                      <DropdownMenuItem
+                        key={ev.id}
+                        className="cursor-pointer rounded-lg px-2.5 py-2.5 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex items-center justify-between gap-3"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          window.open(`/manage-events/${ev.id}`, "_blank", "noopener,noreferrer");
+                        }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-[#111111] truncate leading-snug">{ev.title}</p>
+                          <p className="text-[11px] text-[#6E6E73] truncate mt-0.5">
+                            {ev.organisationName} · <span className="capitalize font-medium text-[#111111]/70">{ev.role}</span>
+                          </p>
+                        </div>
+                        <ExternalLink size={12} className="text-[#9E9EA7] shrink-0" />
+                      </DropdownMenuItem>
+                    ))}
+                  </div>
+                )}
               </>
             ) : (
               <>

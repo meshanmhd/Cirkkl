@@ -1,16 +1,17 @@
-import { EventRepo, MemberRepo, TicketRepo, TransactionRunner } from "../ports/repositories";
+import { EventRepo, MemberRepo, OrganisationRepo, TicketRepo, TransactionRunner } from "../ports/repositories";
 import { Event, EventStatus, Ticket } from "../ports/domain";
 import { CallerContext } from "./auth.service";
-import { assertPrivateEventAccess } from "./event-access";
+import { assertEventManagementAccess, assertPrivateEventAccess } from "./event-access";
 import { buildLocalDateTime, parseDateStr, parseTimeStr } from "./event-dates";
-import { badRequest, conflict, forbidden, notFound } from "../errors";
+import { badRequest, conflict, forbidden, notFound, unauthorized } from "../errors";
 
 export class EventService {
   constructor(
     private readonly eventRepo: EventRepo,
     private readonly ticketRepo: TicketRepo,
     private readonly transactionRunner: TransactionRunner,
-    private readonly memberRepo?: MemberRepo
+    private readonly memberRepo?: MemberRepo,
+    private readonly orgRepo?: OrganisationRepo
   ) {}
 
   async listEvents(
@@ -62,14 +63,13 @@ export class EventService {
   }
 
   async getForOrg(id: string, caller: CallerContext): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
-
-    const event = await this.eventRepo.findOrgEvent(id, caller.orgId);
-    if (!event) {
-      throw notFound("Event not found for organisation");
-    }
+    const { event, role } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner", "manager", "volunteer", "viewer"],
+      this.eventRepo,
+      this.memberRepo
+    );
 
     const [tickets, hosts] = await Promise.all([
       this.ticketRepo.findByEventId(event.id),
@@ -78,8 +78,53 @@ export class EventService {
 
     return {
       ...this.mapToDetail(event, tickets, hosts),
-      orgId: caller.orgId,
+      orgId: event.organisationId,
+      myRole: role,
     };
+  }
+
+  async listManagedEvents(caller: CallerContext): Promise<{ items: any[] }> {
+    if (!caller?.userId) {
+      throw unauthorized("Authentication required");
+    }
+
+    const assigned = await this.eventRepo.findManagedByUser(caller.userId);
+    const orgNameCache = new Map<string, string>();
+    const items: any[] = [];
+
+    for (const { event, role } of assigned) {
+      if (this.memberRepo) {
+        const membership = await this.memberRepo.findByOrgAndUser(event.organisationId, caller.userId);
+        if (!membership) continue;
+      }
+
+      let orgName = orgNameCache.get(event.organisationId);
+      if (orgName === undefined) {
+        const org = this.orgRepo ? await this.orgRepo.findById(event.organisationId) : null;
+        orgName = org?.name || event.organizer || "Organisation";
+        orgNameCache.set(event.organisationId, orgName);
+      }
+
+      items.push({
+        id: event.id,
+        title: event.title,
+        slug: event.slug,
+        date: parseDateStr(event.startDate),
+        startDate: parseDateStr(event.startDate),
+        endDate: parseDateStr(event.endDate),
+        time: parseTimeStr(event.time),
+        endTime: parseTimeStr(event.endTime),
+        category: event.category || "General",
+        status: event.status,
+        visibility: event.visibility,
+        price: event.price || (event.isPaid ? "paid" : "free"),
+        organisationId: event.organisationId,
+        organisationName: orgName,
+        role,
+      });
+    }
+
+    return { items };
   }
 
   async createEvent(input: any, caller: CallerContext): Promise<any> {
@@ -184,18 +229,13 @@ export class EventService {
   }
 
   async updateEvent(id: string, input: any, caller: CallerContext): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
-
-    const existing = await this.eventRepo.findById(id);
-    if (!existing) {
-      throw notFound("Event not found");
-    }
-
-    if (existing.organisationId !== caller.orgId) {
-      throw forbidden("You do not own this event");
-    }
+    const { event: existing } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner"],
+      this.eventRepo,
+      this.memberRepo
+    );
 
     const effStartDate = input.date !== undefined ? (parseDateStr(input.date) || "") : (parseDateStr(existing.startDate) || "");
     const effEndDate = input.endDate !== undefined ? (parseDateStr(input.endDate) || "") : (parseDateStr(existing.endDate) || "");
@@ -342,38 +382,28 @@ export class EventService {
   }
 
   async deleteEvent(id: string, caller: CallerContext): Promise<{ success: boolean }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const { event } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner"],
+      this.eventRepo,
+      this.memberRepo
+    );
 
-    const event = await this.eventRepo.findById(id);
-    if (!event) {
-      throw notFound("Event not found");
-    }
-
-    if (event.organisationId !== caller.orgId) {
-      throw forbidden("You do not own this event");
-    }
-
-    await this.eventRepo.delete(id);
+    await this.eventRepo.delete(event.id);
     return { success: true };
   }
 
   async updateEventStatus(id: string, status: EventStatus, caller: CallerContext): Promise<{ success: boolean; status: EventStatus }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const { event } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner"],
+      this.eventRepo,
+      this.memberRepo
+    );
 
-    const event = await this.eventRepo.findById(id);
-    if (!event) {
-      throw notFound("Event not found");
-    }
-
-    if (event.organisationId !== caller.orgId) {
-      throw forbidden("You do not own this event");
-    }
-
-    const updated = await this.eventRepo.update(id, { status });
+    const updated = await this.eventRepo.update(event.id, { status });
     return { success: true, status: updated.status };
   }
 

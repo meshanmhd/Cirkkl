@@ -17,6 +17,7 @@ import {
   deleteEventOperation,
   updateEventStatusOperation,
   listOrgEventsOperation,
+  listManagedEventsOperation,
 } from "./events";
 import {
   registerForEventOperation,
@@ -72,6 +73,7 @@ export const operations = [
   deleteEventOperation,
   updateEventStatusOperation,
   listOrgEventsOperation,
+  listManagedEventsOperation,
   registerForEventOperation,
   acceptTeamInviteOperation,
   declineTeamInviteOperation,
