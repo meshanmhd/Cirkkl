@@ -215,24 +215,29 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                 <div className="mb-8">
                   <div className="flex flex-wrap items-center gap-3 mb-5">
                     {eventStatus === 'upcoming' && (
-                      <span className="inline-block px-3 py-1.5 bg-white border border-[#E5E5EA] text-[#111111] text-xs font-semibold rounded-lg uppercase tracking-wide">
+                      <span className="h-7 inline-flex items-center px-3 bg-white border border-[#E5E5EA] text-[#111111] text-xs font-semibold rounded-lg uppercase tracking-wide">
                         Upcoming
                       </span>
                     )}
                     {eventStatus === 'live' && (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-50 border border-red-100 text-red-600 text-xs font-semibold rounded-lg uppercase tracking-wide">
+                      <span className="h-7 inline-flex items-center gap-1.5 px-3 bg-red-50 border border-red-100 text-red-600 text-xs font-semibold rounded-lg uppercase tracking-wide">
                         <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                         Live
                       </span>
                     )}
                     {eventStatus === 'ended' && (
-                      <span className="inline-block px-3 py-1.5 bg-gray-100 border border-gray-200 text-gray-500 text-xs font-semibold rounded-lg uppercase tracking-wide">
+                      <span className="h-7 inline-flex items-center px-3 bg-gray-100 border border-gray-200 text-gray-500 text-xs font-semibold rounded-lg uppercase tracking-wide">
                         Ended
                       </span>
                     )}
                     {event.category && (
-                      <span className="inline-block px-3 py-1.5 bg-[#cfe467] text-[#111111] text-xs font-semibold rounded-lg uppercase tracking-wide">
+                      <span className="h-7 inline-flex items-center px-3 bg-[#cfe467] text-[#111111] text-xs font-semibold rounded-lg uppercase tracking-wide">
                         {event.category}
+                      </span>
+                    )}
+                    {event.visibility === 'private' && (
+                      <span className="h-7 w-7 inline-flex items-center justify-center bg-[#111111] text-white rounded-lg shrink-0" title="Private Event">
+                        <Lock size={13} />
                       </span>
                     )}
                   </div>
@@ -490,7 +495,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                       <div className="flex flex-col justify-center w-full">
                         <span className="text-[13px] font-medium text-[#6E6E73] mb-1">Registration Type</span>
                         <span className="text-[15px] font-semibold text-[#111111]">
-                          {event.price === 'paid' ? 'Paid' : 'Free'}{event.is_team_event ? ' | Team Event' : ' | Individual'}
+                          {event.price === 'paid' ? 'Paid' : 'Free'}{event.is_team_event ? ' | Team Event' : ' | Individual'}{event.visibility === 'private' ? ' | Private' : ''}
                         </span>
                       </div>
 

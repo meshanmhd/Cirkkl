@@ -67,6 +67,8 @@ export const EventSummarySchema = z.object({
   priceAmount: z.number().nullable().optional(),
   status: EventStatusSchema,
   featured: z.boolean().default(false),
+  visibility: EventVisibilitySchema.optional(),
+  createdAt: z.string().optional(),
 });
 export type EventSummary = z.infer<typeof EventSummarySchema>;
 
@@ -226,6 +228,10 @@ export const OrgEventItemSchema = z.object({
   title: z.string(),
   slug: z.string(),
   date: z.string().nullable(),
+  startDate: z.string().nullable().optional(),
+  endDate: z.string().nullable().optional(),
+  time: z.string().nullable().optional(),
+  endTime: z.string().nullable().optional(),
   category: z.string().nullable(),
   status: EventStatusSchema,
   visibility: EventVisibilitySchema.nullable(),

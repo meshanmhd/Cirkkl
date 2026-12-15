@@ -76,10 +76,19 @@ export class MemoryEventRepo implements EventRepo {
     timeFilter?: "upcoming" | "past" | "all";
     cursor?: string;
     limit?: number;
+    allowedOrgIds?: string[];
   }): Promise<{ items: Event[]; nextCursor: string | null }> {
-    let list = Array.from(this.events.values()).filter(
-      (e) => e.status === "published" && (!e.visibility || e.visibility === "public")
-    );
+    let list = Array.from(this.events.values()).filter((e) => e.status === "published");
+    if (filters.allowedOrgIds && filters.allowedOrgIds.length > 0) {
+      list = list.filter(
+        (e) =>
+          !e.visibility ||
+          e.visibility === "public" ||
+          (e.visibility === "private" && filters.allowedOrgIds!.includes(e.organisationId))
+      );
+    } else {
+      list = list.filter((e) => !e.visibility || e.visibility === "public");
+    }
 
     if (filters.search) {
       const q = filters.search.toLowerCase();
@@ -276,8 +285,9 @@ export class MemoryRegistrationRepo implements RegistrationRepo {
   }
 
   async findByTicketCode(ticketCode: string): Promise<Registration | null> {
+    const trimmed = ticketCode.trim().toLowerCase();
     for (const r of this.registrations.values()) {
-      if (r.ticketCode === ticketCode) return r;
+      if (r.ticketCode.trim().toLowerCase() === trimmed) return r;
     }
     return null;
   }
@@ -338,7 +348,14 @@ export class MemoryRegistrationRepo implements RegistrationRepo {
     };
   }
 
-  async findUserTickets(userId: string): Promise<Array<Registration & { eventTitle: string; eventDate?: Date }>> {
+  async findUserTickets(userId: string): Promise<Array<Registration & {
+    eventTitle: string;
+    eventDate?: Date;
+    endDate?: Date | null;
+    endTime?: string | null;
+    dateStr?: string | null;
+    timeStr?: string | null;
+  }>> {
     return Array.from(this.registrations.values())
       .filter((r) => r.userId === userId && r.status === "approved")
       .map((r) => ({ ...r, eventTitle: "Event" }));
@@ -541,6 +558,16 @@ export class MemoryMemberRepo implements MemberRepo {
     return null;
   }
 
+  async findOrgIdsForUser(userId: string): Promise<string[]> {
+    const orgIds: string[] = [];
+    for (const m of this.members.values()) {
+      if (m.userId === userId) {
+        orgIds.push(m.organisationId);
+      }
+    }
+    return orgIds;
+  }
+
   async findManyByOrg(
     orgId: string,
     filters?: { search?: string; department?: string; role?: string },
@@ -689,8 +716,9 @@ export class MemoryProfileRepo implements ProfileRepo {
   }
 
   async findByCklId(cklId: string): Promise<Profile | null> {
+    const trimmed = cklId.trim().toLowerCase();
     for (const p of this.profiles.values()) {
-      if (p.cklId === cklId) return p;
+      if (p.cklId && p.cklId.trim().toLowerCase() === trimmed) return p;
     }
     return null;
   }

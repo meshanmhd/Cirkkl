@@ -286,10 +286,13 @@ describe("API Service Layer Tests", () => {
         isOrgApproved: true,
       };
 
-      const scanResult = await services.orgService.scanAttendance(event.id, "CRK-SCAN-123", orgCaller);
+      const scanResult = await services.orgService.scanAttendance(event.id, "crk-scan-123", orgCaller);
       expect(scanResult.registrationId).toBe(reg.id);
       expect(scanResult.attended).toBe(false);
       expect(scanResult.participant.name).toBe("Jane Doe");
+
+      const scanResultByCkl = await services.orgService.scanAttendance(event.id, "ckl-9999", orgCaller);
+      expect(scanResultByCkl.registrationId).toBe(reg.id);
 
       const confirmResult = await services.orgService.confirmAttendance(event.id, reg.id, orgCaller);
       expect(confirmResult.attended).toBe(true);
@@ -1275,6 +1278,80 @@ describe("API Service Layer Tests", () => {
       expect(orgList.items.find((e) => e.id === privateEvent.id)?.visibility).toBe("private");
     });
 
+    it("lists private events only for hosting organisation members or owner and keeps unlisted hidden", async () => {
+      const { services, ports } = container;
+
+      const pubEvent = await ports.eventRepo.create({
+        organisationId: "org-vis-list",
+        title: "Public Event",
+        slug: "pub-vis-list",
+        description: "A public event",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const unlistedEvent = await ports.eventRepo.create({
+        organisationId: "org-vis-list",
+        title: "Unlisted Event",
+        slug: "unlisted-vis-list",
+        description: "An unlisted event",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "unlisted",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const privEvent = await ports.eventRepo.create({
+        organisationId: "org-vis-list",
+        title: "Private Event",
+        slug: "priv-vis-list",
+        description: "A private event",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "private",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      await ports.memberRepo.create({
+        organisationId: "org-vis-list",
+        userId: "member-vis-list",
+        name: "Org Member",
+        email: "member-vis@org.com",
+        role: "admin",
+      });
+
+      const anonList = await services.eventService.listEvents({});
+      expect(anonList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(anonList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
+      expect(anonList.items.some((e: any) => e.id === privEvent.id)).toBe(false);
+
+      const otherUserCaller = { userId: "other-vis-user", role: "attendee" as const };
+      const otherList = await services.eventService.listEvents({}, otherUserCaller);
+      expect(otherList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(otherList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
+      expect(otherList.items.some((e: any) => e.id === privEvent.id)).toBe(false);
+
+      const memberCaller = { userId: "member-vis-list", role: "attendee" as const };
+      const memberList = await services.eventService.listEvents({}, memberCaller);
+      expect(memberList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(memberList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
+      expect(memberList.items.some((e: any) => e.id === privEvent.id)).toBe(true);
+
+      const ownerCaller = { userId: "org-vis-list", orgId: "org-vis-list", isOrgApproved: true, role: "organiser" as const };
+      const ownerList = await services.eventService.listEvents({}, ownerCaller);
+      expect(ownerList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(ownerList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
+      expect(ownerList.items.some((e: any) => e.id === privEvent.id)).toBe(true);
+    });
+
     it("restricts private event viewing and registration to members of the hosting organisation", async () => {
       const { app, services, ports } = container;
 
@@ -1558,6 +1635,111 @@ describe("API Service Layer Tests", () => {
       expect(badRes.status).toBe(400);
       const badJson = await badRes.json();
       expect(badJson.error.message).toContain("title");
+    });
+
+    it("allows creating and updating an event with blank optional date and time fields and unlisted visibility through Hono routes", async () => {
+      const { app, services, ports } = container;
+
+      const org = await ports.orgRepo.create({
+        ownerId: "owner-blank",
+        name: "Blank Fields Org",
+        email: "blank@org.com",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      const orgCaller = {
+        userId: org.ownerId,
+        role: "organiser" as const,
+        orgId: org.id,
+        isOrgApproved: true,
+      };
+
+      vi.spyOn(ports.authProvider, "verifyToken").mockResolvedValueOnce({
+        userId: org.ownerId,
+        email: org.email,
+      });
+      const createRes = await app.request("/api/v1/events", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer valid-blank-org-token",
+        },
+        body: JSON.stringify({
+          title: "Unlisted Blank Fields Event",
+          description: "Testing blank date time fields and unlisted visibility",
+          category: "General",
+          imageKey: "events/banner.jpg",
+          date: "2026-12-25",
+          time: null,
+          endDate: null,
+          endTime: null,
+          registrationDeadline: null,
+          registrationEndTime: null,
+          cancellationPolicy: null,
+          refundPolicy: null,
+          photographyPolicy: null,
+          visibility: "unlisted",
+        }),
+      });
+      expect(createRes.status).toBe(201);
+      const created = await createRes.json();
+      expect(created.visibility).toBe("unlisted");
+      expect(created.registrationDeadline).toBeNull();
+      expect(created.endDate).toBeNull();
+
+      vi.spyOn(ports.authProvider, "verifyToken").mockResolvedValueOnce({
+        userId: org.ownerId,
+        email: org.email,
+      });
+      const updateRes = await app.request(`/api/v1/events/${created.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer valid-blank-org-token",
+        },
+        body: JSON.stringify({
+          title: "Updated Blank Fields Private Event",
+          registrationDeadline: null,
+          registrationEndTime: null,
+          endDate: null,
+          endTime: null,
+          cancellationPolicy: null,
+          refundPolicy: null,
+          photographyPolicy: null,
+          visibility: "private",
+        }),
+      });
+      expect(updateRes.status).toBe(200);
+      const updated = await updateRes.json();
+      expect(updated.title).toBe("Updated Blank Fields Private Event");
+      expect(updated.visibility).toBe("private");
+
+      const anonList = await services.eventService.listEvents({});
+      expect(anonList.items.some((e: any) => e.id === created.id)).toBe(false);
+
+      const outsider = { userId: "outsider-user", role: "attendee" as const };
+      await expect(services.eventService.getEvent(created.id, outsider)).rejects.toThrow(
+        "This private event is only accessible to members of the hosting organisation"
+      );
+
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: "allowed-member",
+        name: "Allowed Member",
+        email: "allowed@org.com",
+        role: "member",
+      });
+
+      const member = { userId: "allowed-member", role: "attendee" as const };
+      const memberEvent = await services.eventService.getEvent(created.id, member);
+      expect(memberEvent.id).toBe(created.id);
+
+      const memberList = await services.eventService.listEvents({}, member);
+      expect(memberList.items.some((e: any) => e.id === created.id)).toBe(true);
+
+      const ownerEvent = await services.eventService.getEvent(created.id, orgCaller);
+      expect(ownerEvent.id).toBe(created.id);
     });
   });
 });

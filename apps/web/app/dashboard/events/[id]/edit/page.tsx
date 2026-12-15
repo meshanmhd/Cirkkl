@@ -6,7 +6,7 @@ import { api, getErrorMessage } from "@/lib/api";
 import {
   ArrowLeft, Image as ImageIcon, Plus, X, Loader2,
   Upload, Globe, MapPin, Wifi, Car, UtensilsCrossed,
-  Calendar, Clock, Users, FileText, Tag, Trash2, ChevronDown, Check,
+  Calendar, Users, FileText, Tag, Trash2, ChevronDown, Check,
   Info, ListPlus, Mic, Search, Eye, RefreshCw, Lock
 } from "lucide-react";
 import Link from "next/link";
@@ -230,6 +230,15 @@ function FormInput({ label, required, hint, children }: { label: string; require
   );
 }
 
+function cleanDateStr(d?: string | null): string {
+  if (!d) return "";
+  return d.includes("T") ? d.split("T")[0] : d.slice(0, 10);
+}
+
+function cleanTimeStr(t?: string | null): string {
+  if (!t) return "";
+  return t.slice(0, 5);
+}
 const safeDate = (val?: string) => {
   if (!val) return undefined;
   const s = val.includes("T") ? val.split("T")[0] : val.slice(0, 10);
@@ -374,14 +383,6 @@ export default function EditEventPage() {
     async function loadEvent() {
       try {
         const data = await api.events.getForOrg(eventId);
-        const cleanDateStr = (d?: string | null) => {
-          if (!d) return "";
-          return d.includes("T") ? d.split("T")[0] : d.slice(0, 10);
-        };
-        const cleanTimeStr = (t?: string | null) => {
-          if (!t) return "";
-          return t.slice(0, 5);
-        };
 
         setForm({
           title: data.title || "",
@@ -578,7 +579,7 @@ export default function EditEventPage() {
         capacity: isUnlimitedCapacity ? null : (!isNaN(parsedCapacity) && parsedCapacity > 0 ? parsedCapacity : null),
         approvalRequired: form.price === "paid" ? true : form.approvalRequired === "true",
         registrationDeadline: form.registrationDeadline ? form.registrationDeadline : null,
-        registrationEndTime: form.registrationEndTime ? form.registrationEndTime : null,
+        registrationEndTime: form.registrationEndTime ? form.registrationEndTime.slice(0, 5) : null,
         cancellationPolicy: form.cancellationPolicy.trim() ? form.cancellationPolicy.trim() : null,
         refundPolicy: form.refundPolicy.trim() ? form.refundPolicy.trim() : null,
         photographyPolicy: form.photographyPolicy.trim() ? form.photographyPolicy.trim() : null,
@@ -653,7 +654,7 @@ export default function EditEventPage() {
             </div>
             <FormInput label="Visibility">
               <TabSwitcher
-                options={[{ value: "public", label: "Public" }, { value: "unlisted", label: "Unlisted" }, { value: "private", label: "Private" }]}
+                options={[{ value: "public", label: "Public" }, { value: "private", label: "Private" }]}
                 value={form.visibility}
                 onChange={v => set("visibility", v)}
               />
@@ -863,7 +864,7 @@ export default function EditEventPage() {
               </FormInput>
 
               <FormInput label="Registration Time" required>
-                <input type="time" className={inputCls} value={form.registrationEndTime} onChange={e => set("registrationEndTime", e.target.value.slice(0, 5))} required />
+                <input type="time" className={inputCls} value={form.registrationEndTime ? form.registrationEndTime.slice(0, 5) : ""} onChange={e => set("registrationEndTime", e.target.value.slice(0, 5))} required />
               </FormInput>
             </div>
 

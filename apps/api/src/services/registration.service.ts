@@ -10,7 +10,7 @@ import {
 } from "../ports/repositories";
 import { CallerContext } from "./auth.service";
 import { assertPrivateEventAccess } from "./event-access";
-import { badRequest, conflict, forbidden, notFound, unauthorized } from "../errors";
+import { badRequest, conflict, forbidden, notFound } from "../errors";
 
 export class RegistrationService {
   constructor(
@@ -45,6 +45,17 @@ export class RegistrationService {
 
       if (event.status !== "published") {
         throw badRequest("Event is not open for registration");
+      }
+
+      if (event.visibility === "private" && input.isTeamEvent && input.teamMates && Array.isArray(input.teamMates)) {
+        for (const mate of input.teamMates) {
+          const mateMember = this.memberRepo
+            ? await this.memberRepo.findByOrgAndUser(event.organisationId, mate.id)
+            : null;
+          if (!mateMember && mate.id !== event.organisationId) {
+            throw forbidden("All team members must belong to the organisation for this private event");
+          }
+        }
       }
 
       const currentCount = await uow.registrationRepo.countByEvent(eventId, "approved");
@@ -164,6 +175,10 @@ export class RegistrationService {
     eventId: string,
     caller: CallerContext
   ): Promise<{ success: boolean }> {
+    const event = await this.eventRepo.findById(eventId);
+    if (event) {
+      await assertPrivateEventAccess(event, caller, this.memberRepo);
+    }
     const userId = caller.userId;
 
     return this.transactionRunner.run(async (uow) => {
@@ -233,6 +248,12 @@ export class RegistrationService {
         eventId: t.eventId,
         eventTitle: t.eventTitle,
         status: t.status,
+        startDate: t.eventDate ? t.eventDate.toISOString() : (t.dateStr ?? null),
+        endDate: t.endDate ? t.endDate.toISOString() : null,
+        startTime: t.timeStr ?? null,
+        endTime: t.endTime ?? null,
+        dateStr: t.dateStr ?? null,
+        createdAt: t.createdAt ? t.createdAt.toISOString() : null,
       })),
     };
   }
@@ -270,6 +291,10 @@ export class RegistrationService {
       throw notFound("No user found with this CKL ID");
     }
 
+    if (result.id === caller.userId) {
+      throw badRequest("You cannot add yourself as a teammate");
+    }
+
     if (event.visibility === "private" && result.id !== event.organisationId) {
       const mateMembership = this.memberRepo
         ? await this.memberRepo.findByOrgAndUser(event.organisationId, result.id)
@@ -277,10 +302,6 @@ export class RegistrationService {
       if (!mateMembership) {
         throw forbidden("Only members of the hosting organisation can be invited to a private event");
       }
-    }
-
-    if (result.id === caller.userId) {
-      throw badRequest("You cannot add yourself as a teammate");
     }
 
     if (result.isRegistered) {

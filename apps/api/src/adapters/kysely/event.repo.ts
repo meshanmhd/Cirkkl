@@ -164,12 +164,32 @@ export class KyselyEventRepo implements EventRepo {
     timeFilter?: "upcoming" | "past" | "all";
     cursor?: string;
     limit?: number;
+    allowedOrgIds?: string[];
   }): Promise<{ items: Event[]; nextCursor: string | null }> {
     let query = this.db
       .selectFrom("events")
       .selectAll()
-      .where("status", "=", "published")
-      .where((eb) => eb.or([eb("visibility", "=", "public"), eb("visibility", "is", null)]));
+      .where("status", "=", "published");
+
+    if (filters.allowedOrgIds && filters.allowedOrgIds.length > 0) {
+      query = query.where((eb) =>
+        eb.or([
+          eb("visibility", "=", "public"),
+          eb("visibility", "is", null),
+          eb.and([
+            eb("visibility", "=", "private"),
+            eb("org_id", "in", filters.allowedOrgIds!),
+          ]),
+        ])
+      );
+    } else {
+      query = query.where((eb) =>
+        eb.or([
+          eb("visibility", "=", "public"),
+          eb("visibility", "is", null),
+        ])
+      );
+    }
 
     if (filters.category && filters.category.toLowerCase() !== "all") {
       query = query.where("category", "ilike", filters.category.trim());

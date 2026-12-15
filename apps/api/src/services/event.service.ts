@@ -13,14 +13,31 @@ export class EventService {
     private readonly memberRepo?: MemberRepo
   ) {}
 
-  async listEvents(input: {
-    search?: string;
-    category?: string;
-    timeFilter?: "upcoming" | "past" | "all";
-    cursor?: string;
-    limit?: number;
-  }): Promise<{ items: any[]; nextCursor: string | null }> {
-    const res = await this.eventRepo.findPublicEvents(input);
+  async listEvents(
+    input: {
+      search?: string;
+      category?: string;
+      timeFilter?: "upcoming" | "past" | "all";
+      cursor?: string;
+      limit?: number;
+    },
+    caller?: CallerContext
+  ): Promise<{ items: any[]; nextCursor: string | null }> {
+    let allowedOrgIds: string[] | undefined = undefined;
+    if (caller?.userId) {
+      const orgIds = new Set<string>();
+      if (caller.orgId) {
+        orgIds.add(caller.orgId);
+      }
+      if (this.memberRepo) {
+        const memberOrgIds = await this.memberRepo.findOrgIdsForUser(caller.userId);
+        for (const id of memberOrgIds) {
+          orgIds.add(id);
+        }
+      }
+      allowedOrgIds = Array.from(orgIds);
+    }
+    const res = await this.eventRepo.findPublicEvents({ ...input, allowedOrgIds });
     const items = res.items.map((e) => this.mapToSummary(e));
     return {
       items,
@@ -374,6 +391,10 @@ export class EventService {
       title: e.title,
       slug: e.slug,
       date: parseDateStr(e.startDate),
+      startDate: parseDateStr(e.startDate),
+      endDate: parseDateStr(e.endDate),
+      time: parseTimeStr(e.time),
+      endTime: parseTimeStr(e.endTime),
       category: e.category || "General",
       status: e.status,
       visibility: e.visibility,
@@ -410,6 +431,8 @@ export class EventService {
       priceAmount: event.priceAmount,
       status: event.status,
       featured: event.isFeatured,
+      visibility: event.visibility,
+      createdAt: event.createdAt ? event.createdAt.toISOString() : undefined,
     };
   }
 

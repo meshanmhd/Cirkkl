@@ -32,6 +32,7 @@ export interface EventRepo {
     timeFilter?: "upcoming" | "past" | "all";
     cursor?: string;
     limit?: number;
+    allowedOrgIds?: string[];
   }): Promise<{ items: Event[]; nextCursor: string | null }>;
   findMany(
     filters?: {
@@ -90,7 +91,14 @@ export interface RegistrationRepo {
   ): Promise<PaginatedResult<Registration>>;
   findUserTickets(
     userId: string
-  ): Promise<Array<Registration & { eventTitle: string; eventDate?: Date }>>;
+  ): Promise<Array<Registration & {
+    eventTitle: string;
+    eventDate?: Date;
+    endDate?: Date | null;
+    endTime?: string | null;
+    dateStr?: string | null;
+    timeStr?: string | null;
+  }>>;
   countByEvent(eventId: string, status?: RegistrationStatus): Promise<number>;
   create(
     data: Omit<Registration, "id" | "createdAt" | "updatedAt">
@@ -140,6 +148,7 @@ export interface OrganisationRepo {
 export interface MemberRepo {
   findById(id: string): Promise<Member | null>;
   findByOrgAndUser(orgId: string, userId: string): Promise<Member | null>;
+  findOrgIdsForUser(userId: string): Promise<string[]>;
   findManyByOrg(
     orgId: string,
     filters?: { search?: string; department?: string; role?: string },

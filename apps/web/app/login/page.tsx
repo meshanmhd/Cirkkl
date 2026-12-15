@@ -5,12 +5,13 @@ import { Sparkles } from "lucide-react";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ redirectTo?: string }>;
+  searchParams: Promise<{ redirectTo?: string; redirect?: string }>;
 }) {
-  const { redirectTo } = await searchParams;
+  const params = await searchParams;
+  const rawRedirect = params?.redirectTo || params?.redirect;
   const safeRedirectTo =
-    redirectTo && redirectTo.startsWith("/") && !redirectTo.startsWith("//")
-      ? redirectTo
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+      ? rawRedirect
       : undefined;
 
   return (

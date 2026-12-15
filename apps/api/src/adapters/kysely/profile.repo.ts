@@ -167,6 +167,16 @@ export class KyselyProfileRepo implements ProfileRepo {
         const byUser = await this.findByUserId(userRow.id);
         if (byUser) return byUser;
       }
+
+      const profileById = await this.db
+        .selectFrom("profiles")
+        .select(["id"])
+        .where("id", "=", cklId.trim())
+        .executeTakeFirst();
+
+      if (profileById) {
+        return this.findByUserId(profileById.id);
+      }
     } catch (error) {
       console.error(`Error finding profile for cklId ${cklId}:`, error);
     }
