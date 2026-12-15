@@ -230,16 +230,6 @@ function FormInput({ label, required, hint, children }: { label: string; require
   );
 }
 
-function cleanDateStr(d?: string | null): string {
-  if (!d) return "";
-  return d.includes("T") ? d.split("T")[0] : d.slice(0, 10);
-}
-
-function cleanTimeStr(t?: string | null): string {
-  if (!t) return "";
-  return t.slice(0, 5);
-}
-
 const safeDate = (val?: string) => {
   if (!val) return undefined;
   const s = val.includes("T") ? val.split("T")[0] : val.slice(0, 10);
@@ -411,7 +401,7 @@ export default function NewEventPage() {
 
       if (form.startDate && form.registrationDeadline) {
         const effectiveEndDate = form.endDate || form.startDate;
-        const effectiveEndTime = form.endDate ? (form.endTime || "23:59") : (form.endTime || form.startTime || "23:59");
+        const effectiveEndTime = form.endTime || "23:59";
         const eventStartDateTimeStr = `${form.startDate}T${form.startTime ? (form.startTime.length === 5 ? `${form.startTime}:00` : form.startTime) : "00:00:00"}`;
         const eventEndDateTimeStr = `${effectiveEndDate}T${effectiveEndTime.length === 5 ? `${effectiveEndTime}:00` : effectiveEndTime}`;
         const regEndDateTimeStr = `${form.registrationDeadline}T${form.registrationEndTime ? (form.registrationEndTime.length === 5 ? `${form.registrationEndTime}:00` : form.registrationEndTime) : "23:59:59"}`;
@@ -742,8 +732,8 @@ export default function NewEventPage() {
                 </Popover>
               </FormInput>
 
-              <FormInput label="Registration Time">
-                <input type="time" step="60" className={inputCls} value={form.registrationEndTime ? form.registrationEndTime.slice(0, 5) : ""} onChange={e => set("registrationEndTime", e.target.value.slice(0, 5))} />
+              <FormInput label="Registration Time" required>
+                <input type="time" className={inputCls} value={form.registrationEndTime} onChange={e => set("registrationEndTime", e.target.value.slice(0, 5))} required />
               </FormInput>
             </div>
 

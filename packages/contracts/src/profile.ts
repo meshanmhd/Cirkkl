@@ -4,7 +4,7 @@ import { UserRoleSchema } from "./auth";
 
 export const UserProfileSchema = z.object({
   id: z.string().uuid(),
-  email: z.string().email(),
+  email: z.string().default(""),
   role: UserRoleSchema,
   fullName: z.string().nullable().optional(),
   cklId: z.string().nullable().optional(),

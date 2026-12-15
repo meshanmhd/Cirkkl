@@ -328,16 +328,22 @@ export class OrgService {
     }
 
     const res = await this.memberRepo.findManyByOrg(caller.orgId, filters);
-    const items = res.items.map((m) => ({
-      id: m.id,
-      userId: m.userId,
-      name: m.name,
-      email: m.email,
-      role: m.role,
-      department: m.department,
-      avatarUrl: m.avatarUrl,
-      createdAt: m.createdAt.toISOString(),
-    }));
+    const items = await Promise.all(
+      res.items.map(async (m) => {
+        const profile = await this.profileRepo.findByUserId(m.userId);
+        return {
+          id: m.id,
+          userId: m.userId,
+          name: m.name,
+          email: m.email,
+          role: m.role,
+          department: m.department,
+          avatarUrl: m.avatarUrl,
+          cklId: profile?.cklId ?? null,
+          createdAt: m.createdAt.toISOString(),
+        };
+      })
+    );
 
     return {
       items,

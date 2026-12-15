@@ -52,17 +52,7 @@ export default function EventsClient() {
       }
 
       const res = await api.events.list(params);
-      let items: any[] = res.items || [];
-      if (mappedTimeFilter === "upcoming") {
-        const now = new Date();
-        const todayStr = now.toISOString().split("T")[0];
-        items = items.filter((e: any) => {
-          const endDateStr = e.endDate || e.date;
-          if (!endDateStr) return true;
-          const endDay = endDateStr.includes("T") ? endDateStr.split("T")[0] : endDateStr;
-          return endDay >= todayStr;
-        });
-      }
+      const items: any[] = res.items || [];
       const mapped = items.map((e: any) => ({
         id: e.id,
         title: e.title,
@@ -145,7 +135,7 @@ export default function EventsClient() {
     <main className="min-h-screen bg-white">
       <div className="max-w-7xl mx-auto px-6 pt-32 pb-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-          <Tabs defaultValue="Upcoming" onValueChange={handleTimeFilter} className="w-full sm:w-[300px]">
+          <Tabs value={timeFilter} onValueChange={handleTimeFilter} className="w-full sm:w-[300px]">
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="Upcoming">Upcoming</TabsTrigger>
               <TabsTrigger value="Past">Past</TabsTrigger>

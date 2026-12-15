@@ -8,7 +8,11 @@ export default async function LoginPage({
   searchParams: Promise<{ redirectTo?: string; redirect?: string }>;
 }) {
   const params = await searchParams;
-  const redirectTo = params?.redirectTo || params?.redirect;
+  const rawRedirect = params?.redirectTo || params?.redirect;
+  const safeRedirectTo =
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+      ? rawRedirect
+      : undefined;
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2 bg-white">
@@ -20,7 +24,7 @@ export default async function LoginPage({
         </div>
         <div className="flex flex-1 items-center justify-center">
           <div className="w-full max-w-sm">
-            <LoginForm redirectTo={redirectTo} />
+            <LoginForm redirectTo={safeRedirectTo} />
           </div>
         </div>
       </div>

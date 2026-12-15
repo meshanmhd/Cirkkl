@@ -16,7 +16,7 @@ export interface Event {
   price: "free" | "paid";
   priceAmount?: number;
   registered?: boolean;
-  visibility?: "public" | "private";
+  visibility?: "public" | "unlisted" | "private";
   createdAt?: string;
 }
 

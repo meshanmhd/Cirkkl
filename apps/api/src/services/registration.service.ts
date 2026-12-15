@@ -9,7 +9,8 @@ import {
   TransactionRunner,
 } from "../ports/repositories";
 import { CallerContext } from "./auth.service";
-import { badRequest, conflict, forbidden, notFound, unauthorized } from "../errors";
+import { assertPrivateEventAccess } from "./event-access";
+import { badRequest, conflict, forbidden, notFound } from "../errors";
 
 export class RegistrationService {
   constructor(
@@ -19,7 +20,7 @@ export class RegistrationService {
     private readonly teamRepo: TeamRepo,
     private readonly notificationRepo: NotificationRepo,
     private readonly transactionRunner: TransactionRunner,
-    private readonly memberRepo: MemberRepo
+    private readonly memberRepo?: MemberRepo
   ) {}
 
   async registerForEvent(input: any, caller: CallerContext): Promise<{
@@ -36,6 +37,8 @@ export class RegistrationService {
         throw notFound("Event not found");
       }
 
+      await assertPrivateEventAccess(event, caller, this.memberRepo);
+
       if (event.registrationDeadline && new Date() > event.registrationDeadline) {
         throw badRequest("Registration for this event is closed");
       }
@@ -44,23 +47,13 @@ export class RegistrationService {
         throw badRequest("Event is not open for registration");
       }
 
-      if (event.visibility === "private") {
-        if (!caller?.userId) {
-          throw unauthorized("You don't have access to view this event");
-        }
-        const isOwner = caller.orgId === event.organisationId || caller.userId === event.organisationId;
-        if (!isOwner) {
-          const member = await this.memberRepo.findByOrgAndUser(event.organisationId, caller.userId);
-          if (!member) {
-            throw forbidden("You don't have access to view this event");
-          }
-        }
-        if (input.isTeamEvent && input.teamMates && Array.isArray(input.teamMates)) {
-          for (const mate of input.teamMates) {
-            const mateMember = await this.memberRepo.findByOrgAndUser(event.organisationId, mate.id);
-            if (!mateMember && mate.id !== event.organisationId) {
-              throw forbidden("All team members must belong to the organisation for this private event");
-            }
+      if (event.visibility === "private" && input.isTeamEvent && input.teamMates && Array.isArray(input.teamMates)) {
+        for (const mate of input.teamMates) {
+          const mateMember = this.memberRepo
+            ? await this.memberRepo.findByOrgAndUser(event.organisationId, mate.id)
+            : null;
+          if (!mateMember && mate.id !== event.organisationId) {
+            throw forbidden("All team members must belong to the organisation for this private event");
           }
         }
       }
@@ -183,14 +176,8 @@ export class RegistrationService {
     caller: CallerContext
   ): Promise<{ success: boolean }> {
     const event = await this.eventRepo.findById(eventId);
-    if (event?.visibility === "private") {
-      const isOwner = caller.orgId === event.organisationId || caller.userId === event.organisationId;
-      if (!isOwner) {
-        const member = await this.memberRepo.findByOrgAndUser(event.organisationId, caller.userId);
-        if (!member) {
-          throw forbidden("You don't have access to view this event");
-        }
-      }
+    if (event) {
+      await assertPrivateEventAccess(event, caller, this.memberRepo);
     }
     const userId = caller.userId;
 
@@ -204,6 +191,12 @@ export class RegistrationService {
       if (!team || team.eventId !== eventId) {
         throw notFound("Team not found");
       }
+
+      const event = await uow.eventRepo.findById(eventId);
+      if (!event) {
+        throw notFound("Event not found");
+      }
+      await assertPrivateEventAccess(event, caller, this.memberRepo);
 
       const leaderReg = await uow.registrationRepo.findByUserAndEvent(team.leaderId, eventId);
       if (!leaderReg || (leaderReg.status !== "approved" && leaderReg.status !== "pending")) {
@@ -288,15 +281,10 @@ export class RegistrationService {
     caller: CallerContext
   ): Promise<{ id: string; displayName: string }> {
     const event = await this.eventRepo.findById(eventId);
-    if (event?.visibility === "private") {
-      const isOwner = caller.orgId === event.organisationId || caller.userId === event.organisationId;
-      if (!isOwner) {
-        const callerMember = await this.memberRepo.findByOrgAndUser(event.organisationId, caller.userId);
-        if (!callerMember) {
-          throw forbidden("You don't have access to view this event");
-        }
-      }
+    if (!event) {
+      throw notFound("Event not found");
     }
+    await assertPrivateEventAccess(event, caller, this.memberRepo);
 
     const result = await this.registrationRepo.lookupTeammate(eventId, cklId);
     if (!result) {
@@ -307,10 +295,12 @@ export class RegistrationService {
       throw badRequest("You cannot add yourself as a teammate");
     }
 
-    if (event?.visibility === "private") {
-      const targetMember = await this.memberRepo.findByOrgAndUser(event.organisationId, result.id);
-      if (!targetMember && result.id !== event.organisationId) {
-        throw forbidden("User is not a member of this organisation");
+    if (event.visibility === "private" && result.id !== event.organisationId) {
+      const mateMembership = this.memberRepo
+        ? await this.memberRepo.findByOrgAndUser(event.organisationId, result.id)
+        : null;
+      if (!mateMembership) {
+        throw forbidden("Only members of the hosting organisation can be invited to a private event");
       }
     }
 

@@ -1,8 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/server";
 import Link from "next/link";
-import { ArrowLeft, Calendar, Clock, MapPin, Ticket, User, Users, Globe, ExternalLink, Info, Lock, LockKeyhole, ShieldCheck, Banknote, Camera } from "lucide-react";
+import { ArrowLeft, Calendar, Clock, MapPin, Ticket, User, Users, Globe, ExternalLink, Info, ShieldCheck, Banknote, Camera, Lock } from "lucide-react";
 import { Metadata } from "next";
+import ServerNavbar from "@/components/layout/ServerNavbar";
+import Footer from "@/components/layout/Footer";
 import { SlideButton } from "@/components/ui/SlideButton";
 import { StickyRegisterBar } from "@/components/ui/StickyRegisterBar";
 import CursorGrid from "@/components/CursorGrid";
@@ -22,7 +24,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   try {
     const res = await api.events.get(id);
     return { title: `${res.title} | Campus Events` };
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      return { title: "Private Event | Cirkkl" };
+    }
     return { title: "Event Not Found" };
   }
 }
@@ -35,60 +40,55 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
 
   const { id } = await params;
   let apiEvent;
-  let accessDenied = false;
   try {
     const res = await api.events.get(id);
     apiEvent = res;
-  } catch (err: unknown) {
-    if (err instanceof ApiError && (err.status === 401 || err.code === "UNAUTHORIZED")) {
-      if (!auth.user) {
-        redirect(`/login?redirectTo=${encodeURIComponent(`/events/${id}`)}`);
-      }
-      accessDenied = true;
-    } else if (err instanceof ApiError && (err.status === 403 || err.code === "FORBIDDEN")) {
-      if (!auth.user) {
-        redirect(`/login?redirectTo=${encodeURIComponent(`/events/${id}`)}`);
-      }
-      accessDenied = true;
-    } else {
-      notFound();
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      const needsAuth = err.status === 401;
+      return (
+        <>
+          <ServerNavbar />
+          <main className="min-h-screen bg-[#F7F7F8] pt-32 pb-24 px-6 flex items-center justify-center">
+            <div className="max-w-md w-full bg-white rounded-[20px] border border-[#E5E5EA] p-8 text-center">
+              <div className="w-12 h-12 rounded-[12px] border border-[#E5E5EA] bg-[#F5F5F7] flex items-center justify-center mx-auto mb-5">
+                <Lock size={20} className="text-[#111111]" strokeWidth={1.5} />
+              </div>
+              <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "#cfe467" }}>
+                Private Event
+              </p>
+              <h1 className="text-2xl font-bold tracking-tight text-[#111111] mb-3">
+                {needsAuth ? "Sign in to view this event" : "Members-only event"}
+              </h1>
+              <p className="text-sm leading-relaxed text-[#6E6E73] mb-7">
+                {needsAuth
+                  ? "This private event is only visible to members of the hosting organisation. Log in with your member account to continue."
+                  : "This private event is restricted to members of the hosting organisation."}
+              </p>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                {needsAuth && (
+                  <Link
+                    href={`/login?redirectTo=${encodeURIComponent(`/events/${id}`)}`}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg text-sm font-semibold text-[#111111] transition-all duration-200 hover:opacity-90 hover:scale-[1.02] active:scale-[0.98]"
+                    style={{ background: "#cfe467", boxShadow: "0 4px 20px rgba(207,228,103,0.35)" }}
+                  >
+                    Log in
+                  </Link>
+                )}
+                <Link
+                  href="/events"
+                  className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-3.5 rounded-lg text-sm font-semibold bg-[#F5F5F7] text-[#111111] hover:bg-[#E5E5EA] transition-colors"
+                >
+                  Browse Public Events
+                </Link>
+              </div>
+            </div>
+          </main>
+          <Footer />
+        </>
+      );
     }
-  }
-
-  if (accessDenied || !apiEvent) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center p-6 bg-white relative overflow-hidden font-sans">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-[#cfe467]/15 rounded-full blur-[120px] pointer-events-none" />
-
-        <div className="w-full max-w-[400px] flex flex-col items-center gap-6 text-center relative z-10">
-          <div className="w-16 h-16 bg-[#cfe467]/30 text-[#111111] rounded-full flex items-center justify-center">
-            <LockKeyhole className="w-8 h-8" strokeWidth={2} />
-          </div>
-
-          <div className="flex flex-col gap-2 w-full">
-            <h1 className="text-2xl font-bold text-[#111111] tracking-tight">Access Denied</h1>
-            <p className="text-[#6E6E73] text-[15px] leading-relaxed">
-              You don&apos;t have access to view this event
-            </p>
-          </div>
-
-          <div className="w-full flex flex-col gap-3 pt-2">
-            <Link
-              href="/events"
-              className="w-full rounded-xl bg-[#cfe467] text-[#111111] hover:bg-[#b8cc58] font-semibold h-12 flex items-center justify-center text-sm transition-colors"
-            >
-              Back to Events
-            </Link>
-            <Link
-              href="/"
-              className="text-xs text-[#6E6E73] hover:text-[#111111] transition-colors py-1"
-            >
-              Go to Home
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
+    notFound();
   }
 
   let userRegistration = null;

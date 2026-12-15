@@ -37,6 +37,7 @@ import {
 } from "../../ports/repositories";
 import { timingSafeEqual } from "crypto";
 import { decryptOtp, verifyLegacyHmac } from "../../crypto";
+import { filterAndSortPublicEvents } from "../../services/event-dates";
 
 export class MemoryEventRepo implements EventRepo {
   events: Map<string, Event> = new Map();
@@ -79,27 +80,14 @@ export class MemoryEventRepo implements EventRepo {
   }): Promise<{ items: Event[]; nextCursor: string | null }> {
     let list = Array.from(this.events.values()).filter((e) => e.status === "published");
     if (filters.allowedOrgIds && filters.allowedOrgIds.length > 0) {
-      list = list.filter((e) => e.visibility !== "private" || filters.allowedOrgIds!.includes(e.organisationId));
+      list = list.filter(
+        (e) =>
+          !e.visibility ||
+          e.visibility === "public" ||
+          (e.visibility === "private" && filters.allowedOrgIds!.includes(e.organisationId))
+      );
     } else {
-      list = list.filter((e) => e.visibility !== "private");
-    }
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-
-    if (filters.timeFilter === "upcoming") {
-      list = list.filter((e) => {
-        if (e.endDate) {
-          return e.endDate >= now || e.startDate >= now;
-        }
-        return e.startDate >= todayStart;
-      });
-    } else if (filters.timeFilter === "past") {
-      list = list.filter((e) => {
-        if (e.endDate) {
-          return e.endDate < now;
-        }
-        return e.startDate < todayStart;
-      });
+      list = list.filter((e) => !e.visibility || e.visibility === "public");
     }
 
     if (filters.search) {
@@ -109,20 +97,7 @@ export class MemoryEventRepo implements EventRepo {
       );
     }
 
-    list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-
-    if (filters.cursor) {
-      const idx = list.findIndex((e) => e.id === filters.cursor);
-      if (idx !== -1) {
-        list = list.slice(idx + 1);
-      }
-    }
-
-    const limit = filters.limit ?? 20;
-    const items = list.slice(0, limit);
-    const nextCursor = list.length > limit ? items[items.length - 1].id : null;
-
-    return { items, nextCursor };
+    return filterAndSortPublicEvents(list, filters);
   }
 
   async findMany(
@@ -578,7 +553,7 @@ export class MemoryMemberRepo implements MemberRepo {
 
   async findByOrgAndUser(orgId: string, userId: string): Promise<Member | null> {
     for (const m of this.members.values()) {
-      if (m.organisationId === orgId && m.userId === userId) return m;
+      if (m.organisationId === orgId && (m.userId === userId || m.id === userId)) return m;
     }
     return null;
   }

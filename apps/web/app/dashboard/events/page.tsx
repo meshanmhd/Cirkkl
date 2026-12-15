@@ -32,7 +32,7 @@ export default async function EventsDashboardPage() {
       endTime: e.endTime ?? null,
       category: e.category,
       status: e.status,
-      visibility: "public",
+      visibility: e.visibility,
       price: e.price,
     }));
   } catch (error) {

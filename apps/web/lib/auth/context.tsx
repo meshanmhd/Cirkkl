@@ -9,6 +9,7 @@ export interface AuthUserRecord {
   email?: string | null;
   name?: string;
   role?: string;
+  qrCode?: string | null;
   user_metadata?: {
     full_name?: string;
     [key: string]: unknown;
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser({
         id: me.userId,
         role: me.role,
+        qrCode: me.user?.qrCode ?? null,
         user_metadata: {
           full_name: me.user?.name || (me.role === "organisation" ? "Organisation" : undefined),
         },
@@ -83,6 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser({
           id: me.userId,
           role: me.role,
+          qrCode: me.user?.qrCode ?? null,
           user_metadata: {
             full_name: me.user?.name || (me.role === "organisation" ? "Organisation" : undefined),
           },

@@ -17,11 +17,17 @@ export function errorHandler(err: Error, c: Context) {
   }
 
   if (err instanceof ZodError) {
+    const issueSummary = err.issues
+      .map((issue) => {
+        const path = issue.path.length > 0 ? issue.path.join(".") : "field";
+        return `${path}: ${issue.message}`;
+      })
+      .join("; ");
     return c.json(
       {
         error: {
           code: "BAD_REQUEST",
-          message: "Validation failed",
+          message: issueSummary ? `Validation failed: ${issueSummary}` : "Validation failed",
           details: err.flatten(),
         },
       },

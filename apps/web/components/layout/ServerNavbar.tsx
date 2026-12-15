@@ -6,13 +6,18 @@ export default async function ServerNavbar() {
   const { user, role } = await getAuthContext();
   let qrCode = null;
 
-  if (user) {
+  if (user && role !== "organisation") {
     try {
       const { profile } = await api.profile.get();
       if (profile?.cklId) {
         qrCode = profile.cklId;
       }
-    } catch {}
+    } catch (err) {
+      console.error("[ServerNavbar] Failed to load profile QR:", err);
+    }
+    if (!qrCode && typeof user.qrCode === "string" && user.qrCode.trim()) {
+      qrCode = user.qrCode.trim();
+    }
   }
 
   const serializedUser = user ? JSON.parse(JSON.stringify(user)) : null;

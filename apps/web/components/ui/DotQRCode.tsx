@@ -13,6 +13,9 @@ export function DotQRCode({ value, size = 200 }: DotQRCodeProps) {
   const qrRef = useRef<QRCodeStyling | null>(null);
 
   useEffect(() => {
+    const container = ref.current;
+    if (!value || !container) return;
+
     qrRef.current = new QRCodeStyling({
       width: size,
       height: size,
@@ -38,10 +41,12 @@ export function DotQRCode({ value, size = 200 }: DotQRCodeProps) {
       },
     });
 
-    if (ref.current) {
-      ref.current.innerHTML = "";
-      qrRef.current.append(ref.current);
-    }
+    container.innerHTML = "";
+    qrRef.current.append(container);
+
+    return () => {
+      container.innerHTML = "";
+    };
   }, [value, size]);
 
   return <div ref={ref} style={{ width: size, height: size }} />;

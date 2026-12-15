@@ -650,6 +650,52 @@ describe("API Service Layer Tests", () => {
       );
       expect(validRes.avatarUrl).toBeDefined();
     });
+
+    it("generates and persists a CKL ID for new signups and backfills missing CKL IDs on getProfile", async () => {
+      const { services, ports } = container;
+
+      const signupRes = await services.authService.signup({
+        email: "qr-member@test.com",
+        password: "password123",
+        name: "QR Member",
+        role: "member",
+      });
+
+      const newProfileRes = await services.profileService.getProfile({
+        userId: signupRes.userId!,
+        email: signupRes.email,
+        role: "attendee",
+      });
+      expect(newProfileRes.profile.cklId).toMatch(/^CKL-\d{6}$/);
+
+      // Existing account without cklId gets backfilled and preserved across updateProfile
+      await ports.profileRepo.create({
+        userId: "legacy-user-no-ckl",
+        email: "legacy@test.com",
+        isProfileCompleted: false,
+      });
+
+      const firstGet = await services.profileService.getProfile({
+        userId: "legacy-user-no-ckl",
+        email: "legacy@test.com",
+        role: "attendee",
+      });
+      expect(firstGet.profile.cklId).toMatch(/^CKL-\d{6}$/);
+
+      const afterUpdate = await services.profileService.updateProfile(
+        { bio: "Updated bio" },
+        { userId: "legacy-user-no-ckl", email: "legacy@test.com", role: "attendee" }
+      );
+      expect(afterUpdate.profile.cklId).toBe(firstGet.profile.cklId);
+
+      // Account with no profile row at all gets auto-created with a cklId
+      const createdOnRead = await services.profileService.getProfile({
+        userId: "missing-profile-user",
+        email: "missing@test.com",
+        role: "attendee",
+      });
+      expect(createdOnRead.profile.cklId).toMatch(/^CKL-\d{6}$/);
+    });
   });
 
   describe("authService", () => {
@@ -1169,13 +1215,76 @@ describe("API Service Layer Tests", () => {
   });
 
   describe("event visibility", () => {
-    it("should list public events for anyone, but private events only for organisation members or owner", async () => {
+    it("hides unlisted and private events from public listings while keeping unlisted events accessible by direct link", async () => {
+      const { services, ports } = container;
+
+      const publicEvent = await ports.eventRepo.create({
+        organisationId: "org-vis-1",
+        title: "Public Event",
+        slug: "public-event",
+        description: "Visible everywhere",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const unlistedEvent = await ports.eventRepo.create({
+        organisationId: "org-vis-1",
+        title: "Unlisted Event",
+        slug: "unlisted-event",
+        description: "Only via link",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "unlisted",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const privateEvent = await ports.eventRepo.create({
+        organisationId: "org-vis-1",
+        title: "Private Event",
+        slug: "private-event",
+        description: "Org members only",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "private",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const listRes = await services.eventService.listEvents({ timeFilter: "all" });
+      const listedIds = listRes.items.map((e) => e.id);
+      expect(listedIds).toContain(publicEvent.id);
+      expect(listedIds).not.toContain(unlistedEvent.id);
+      expect(listedIds).not.toContain(privateEvent.id);
+
+      const directById = await services.eventService.getEvent(unlistedEvent.id);
+      expect(directById.id).toBe(unlistedEvent.id);
+      expect(directById.visibility).toBe("unlisted");
+
+      const directBySlug = await services.eventService.getEvent(unlistedEvent.slug);
+      expect(directBySlug.id).toBe(unlistedEvent.id);
+
+      const orgList = await services.eventService.listOrgEvents(
+        {},
+        { userId: "org-owner", role: "organiser", orgId: "org-vis-1", isOrgApproved: true }
+      );
+      expect(orgList.items.find((e) => e.id === unlistedEvent.id)?.visibility).toBe("unlisted");
+      expect(orgList.items.find((e) => e.id === privateEvent.id)?.visibility).toBe("private");
+    });
+
+    it("lists private events only for hosting organisation members or owner and keeps unlisted hidden", async () => {
       const { services, ports } = container;
 
       const pubEvent = await ports.eventRepo.create({
-        organisationId: "org-1",
+        organisationId: "org-vis-list",
         title: "Public Event",
-        slug: "pub-event",
+        slug: "pub-vis-list",
         description: "A public event",
         startDate: new Date(Date.now() + 86400000),
         status: "published",
@@ -1185,10 +1294,23 @@ describe("API Service Layer Tests", () => {
         isTeamEvent: false,
       });
 
+      const unlistedEvent = await ports.eventRepo.create({
+        organisationId: "org-vis-list",
+        title: "Unlisted Event",
+        slug: "unlisted-vis-list",
+        description: "An unlisted event",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "unlisted",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
       const privEvent = await ports.eventRepo.create({
-        organisationId: "org-1",
+        organisationId: "org-vis-list",
         title: "Private Event",
-        slug: "priv-event",
+        slug: "priv-vis-list",
         description: "A private event",
         startDate: new Date(Date.now() + 86400000),
         status: "published",
@@ -1199,121 +1321,259 @@ describe("API Service Layer Tests", () => {
       });
 
       await ports.memberRepo.create({
-        organisationId: "org-1",
-        userId: "member-user",
+        organisationId: "org-vis-list",
+        userId: "member-vis-list",
         name: "Org Member",
-        email: "member@org.com",
+        email: "member-vis@org.com",
         role: "admin",
       });
 
       const anonList = await services.eventService.listEvents({});
       expect(anonList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(anonList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
       expect(anonList.items.some((e: any) => e.id === privEvent.id)).toBe(false);
 
-      const otherUserCaller = { userId: "other-user", role: "attendee" as const };
+      const otherUserCaller = { userId: "other-vis-user", role: "attendee" as const };
       const otherList = await services.eventService.listEvents({}, otherUserCaller);
       expect(otherList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(otherList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
       expect(otherList.items.some((e: any) => e.id === privEvent.id)).toBe(false);
 
-      const memberCaller = { userId: "member-user", role: "attendee" as const };
+      const memberCaller = { userId: "member-vis-list", role: "attendee" as const };
       const memberList = await services.eventService.listEvents({}, memberCaller);
       expect(memberList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(memberList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
       expect(memberList.items.some((e: any) => e.id === privEvent.id)).toBe(true);
 
-      const ownerCaller = { userId: "org-1", orgId: "org-1", isOrgApproved: true, role: "organiser" as const };
+      const ownerCaller = { userId: "org-vis-list", orgId: "org-vis-list", isOrgApproved: true, role: "organiser" as const };
       const ownerList = await services.eventService.listEvents({}, ownerCaller);
       expect(ownerList.items.some((e: any) => e.id === pubEvent.id)).toBe(true);
+      expect(ownerList.items.some((e: any) => e.id === unlistedEvent.id)).toBe(false);
       expect(ownerList.items.some((e: any) => e.id === privEvent.id)).toBe(true);
     });
 
-    it("should allow viewing private event only for organisation members or owner and block others", async () => {
-      const { services, ports } = container;
-
-      const privEvent = await ports.eventRepo.create({
-        organisationId: "org-priv",
-        title: "Exclusive Private Event",
-        slug: "exclusive-private",
-        description: "Exclusive",
-        startDate: new Date(Date.now() + 86400000),
-        status: "published",
-        visibility: "private",
-        isFeatured: false,
-        isPaid: false,
-        isTeamEvent: false,
-      });
-
-      await ports.memberRepo.create({
-        organisationId: "org-priv",
-        userId: "priv-member",
-        name: "Priv Member",
-        email: "priv@org.com",
-        role: "member",
-      });
-
-      await expect(services.eventService.getEvent(privEvent.id)).rejects.toThrow("You don't have access to view this event");
-
-      const outsider = { userId: "outsider", role: "attendee" as const };
-      await expect(services.eventService.getEvent(privEvent.id, outsider)).rejects.toThrow("You don't have access to view this event");
-
-      const member = { userId: "priv-member", role: "attendee" as const };
-      const memberDetail = await services.eventService.getEvent(privEvent.id, member);
-      expect(memberDetail.id).toBe(privEvent.id);
-
-      const owner = { userId: "org-priv", orgId: "org-priv", isOrgApproved: true, role: "organiser" as const };
-      const ownerDetail = await services.eventService.getEvent(privEvent.id, owner);
-      expect(ownerDetail.id).toBe(privEvent.id);
-    });
-
-    it("should prevent unauthorized users from registering for private events", async () => {
-      const { services, ports } = container;
-
-      const privEvent = await ports.eventRepo.create({
-        organisationId: "org-priv-reg",
-        title: "Private Registration Event",
-        slug: "priv-reg",
-        description: "Private Reg",
-        startDate: new Date(Date.now() + 86400000),
-        status: "published",
-        visibility: "private",
-        isFeatured: false,
-        isPaid: false,
-        isTeamEvent: false,
-      });
-
-      await ports.ticketRepo.create({
-        eventId: privEvent.id,
-        name: "General",
-        price: 0,
-        currency: "INR",
-        totalQuantity: 100,
-        availableQuantity: 100,
-      });
-
-      const outsider = { userId: "outsider-reg", role: "attendee" as const };
-      await expect(
-        services.registrationService.registerForEvent({ eventId: privEvent.id, isTeamEvent: false }, outsider)
-      ).rejects.toThrow("You don't have access to view this event");
-
-      await ports.memberRepo.create({
-        organisationId: "org-priv-reg",
-        userId: "org-member-reg",
-        name: "Member Reg",
-        email: "reg@org.com",
-        role: "member",
-      });
-
-      const member = { userId: "org-member-reg", role: "attendee" as const };
-      const res = await services.registrationService.registerForEvent({ eventId: privEvent.id, isTeamEvent: false }, member);
-      expect(res.registrationId).toBeDefined();
-    });
-    it("should allow creating and updating an event with blank optional date and time fields while visibility rules hold", async () => {
-      const { services, ports } = container;
+    it("restricts private event viewing and registration to members of the hosting organisation", async () => {
+      const { app, services, ports } = container;
 
       const org = await ports.orgRepo.create({
-        name: "Blank Fields Org",
-        slug: "blank-fields-org",
-        description: "Testing blank fields",
-        ownerId: "owner-blank",
+        ownerId: "org-priv-owner",
+        name: "Private Org",
+        email: "priv@org.com",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      const privateEvent = await ports.eventRepo.create({
+        organisationId: org.id,
+        title: "Members Only Meetup",
+        slug: "members-only-meetup",
+        description: "Secret org event",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "private",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: "org-member-1",
+        name: "Alice Member",
+        email: "alice@org.com",
+        role: "member",
+      });
+
+      // Unauthenticated access via HTTP fails with 401
+      const unauthRes = await app.request(`/api/v1/events/${privateEvent.id}`);
+      expect(unauthRes.status).toBe(401);
+
+      // Non-member fails to view or register (403)
+      const outsider = { userId: "outsider-1", role: "attendee" as const };
+      await expect(
+        services.eventService.getEvent(privateEvent.id, outsider)
+      ).rejects.toThrow("This private event is only accessible to members of the hosting organisation");
+
+      await expect(
+        services.registrationService.registerForEvent(
+          { eventId: privateEvent.id, isTeamEvent: false },
+          outsider
+        )
+      ).rejects.toThrow("This private event is only accessible to members of the hosting organisation");
+
+      // Member of a different org fails to view
+      await ports.memberRepo.create({
+        organisationId: "other-org",
+        userId: "other-org-member",
+        name: "Bob Outsider",
+        email: "bob@other.com",
+        role: "member",
+      });
+      await expect(
+        services.eventService.getEvent(privateEvent.slug, {
+          userId: "other-org-member",
+          role: "attendee" as const,
+        })
+      ).rejects.toThrow("This private event is only accessible to members of the hosting organisation");
+
+      // Member of hosting org can view by ID or slug and register
+      const memberCaller = { userId: "org-member-1", role: "attendee" as const };
+      const viewed = await services.eventService.getEvent(privateEvent.slug, memberCaller);
+      expect(viewed.id).toBe(privateEvent.id);
+
+      const regRes = await services.registrationService.registerForEvent(
+        { eventId: privateEvent.id, isTeamEvent: false },
+        memberCaller
+      );
+      expect(regRes.status).toBe("approved");
+
+      // Hosting org owner can also view
+      const ownerViewed = await services.eventService.getEvent(privateEvent.id, {
+        userId: org.ownerId,
+        role: "organiser" as const,
+        orgId: org.id,
+        isOrgApproved: true,
+      });
+      expect(ownerViewed.id).toBe(privateEvent.id);
+    });
+
+    it("filters and sorts upcoming, past, all, and category accurately across single-day and multi-day events", async () => {
+      const { services, ports } = container;
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const toLocalDateStr = (d: Date) =>
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+      const twoDaysAgo = new Date(now.getTime() - 2 * 86400000);
+      const yesterday = new Date(now.getTime() - 86400000);
+      const tomorrow = new Date(now.getTime() + 86400000);
+      const nextWeek = new Date(now.getTime() + 7 * 86400000);
+
+      const oldPastEvent = await ports.eventRepo.create({
+        organisationId: "org-sort",
+        title: "Old Past Event",
+        slug: "old-past",
+        description: "Ended two days ago",
+        category: "Workshops",
+        startDate: new Date(`${toLocalDateStr(twoDaysAgo)}T10:00:00`),
+        time: "10:00",
+        endDate: new Date(`${toLocalDateStr(twoDaysAgo)}T16:00:00`),
+        endTime: "16:00",
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const recentPastEvent = await ports.eventRepo.create({
+        organisationId: "org-sort",
+        title: "Recent Past Event",
+        slug: "recent-past",
+        description: "Ended yesterday",
+        category: "Hackathons",
+        startDate: new Date(`${toLocalDateStr(yesterday)}T09:00:00`),
+        time: "09:00",
+        endDate: new Date(`${toLocalDateStr(yesterday)}T18:00:00`),
+        endTime: "18:00",
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const ongoingMultiDay = await ports.eventRepo.create({
+        organisationId: "org-sort",
+        title: "Ongoing Multi-Day",
+        slug: "ongoing-multi",
+        description: "Started yesterday, ends tomorrow",
+        category: "Workshops",
+        startDate: new Date(`${toLocalDateStr(yesterday)}T10:00:00`),
+        time: "10:00",
+        endDate: new Date(`${toLocalDateStr(tomorrow)}T18:00:00`),
+        endTime: "18:00",
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const laterUpcoming = await ports.eventRepo.create({
+        organisationId: "org-sort",
+        title: "Later Upcoming",
+        slug: "later-upcoming",
+        description: "Next week",
+        category: "Workshops",
+        startDate: new Date(`${toLocalDateStr(nextWeek)}T10:00:00`),
+        time: "10:00",
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const soonUpcoming = await ports.eventRepo.create({
+        organisationId: "org-sort",
+        title: "Soon Upcoming",
+        slug: "soon-upcoming",
+        description: "Tomorrow",
+        category: "Hackathons",
+        startDate: new Date(`${toLocalDateStr(tomorrow)}T10:00:00`),
+        time: "10:00",
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const upcomingRes = await services.eventService.listEvents({ timeFilter: "upcoming" });
+      expect(upcomingRes.items.map((e) => e.id)).toEqual([
+        ongoingMultiDay.id,
+        soonUpcoming.id,
+        laterUpcoming.id,
+      ]);
+
+      const pastRes = await services.eventService.listEvents({ timeFilter: "past" });
+      expect(pastRes.items.map((e) => e.id)).toEqual([
+        recentPastEvent.id,
+        oldPastEvent.id,
+      ]);
+
+      const allRes = await services.eventService.listEvents({ timeFilter: "all" });
+      expect(allRes.items.map((e) => e.id)).toEqual([
+        ongoingMultiDay.id,
+        soonUpcoming.id,
+        laterUpcoming.id,
+        recentPastEvent.id,
+        oldPastEvent.id,
+      ]);
+
+      const workshopsRes = await services.eventService.listEvents({
+        timeFilter: "all",
+        category: "Workshops",
+      });
+      expect(workshopsRes.items.map((e) => e.id)).toEqual([
+        ongoingMultiDay.id,
+        laterUpcoming.id,
+        oldPastEvent.id,
+      ]);
+    });
+  });
+
+  describe("event edit validation", () => {
+    it("allows updating single-day event with registration deadline, nullable customFields/speakers, and draft toggle, and returns detailed field validation on bad input", async () => {
+      const { app, services, ports } = container;
+
+      const org = await ports.orgRepo.create({
+        ownerId: "org-edit-owner",
+        name: "Edit Org",
+        email: "edit@org.com",
+        status: "approved",
+        isOtpVerified: true,
       });
 
       const orgCaller = {
@@ -1325,9 +1585,92 @@ describe("API Service Layer Tests", () => {
 
       const created = await services.eventService.createEvent(
         {
-          title: "Blank Fields Private Event",
-          description: "Testing blank date time fields",
-          date: "2026-11-01",
+          title: "Editable Event",
+          description: "Initial desc",
+          category: "Technical",
+          imageKey: "events/banner.jpg",
+          date: "2026-12-20",
+          time: "00:30",
+          registrationDeadline: "2026-12-20",
+          registrationEndTime: "18:00",
+          price: "free",
+        },
+        orgCaller
+      );
+
+      expect(created.date).toBe("2026-12-20");
+
+      const updated = await services.eventService.updateEvent(
+        created.id,
+        {
+          title: "Editable Event Updated",
+          customFields: [
+            { id: "cf-1", label: "Roll No", type: "text", required: true, options: null as any },
+          ],
+          speakers: [
+            { id: "sp-1", name: "Jane", subtext: null as any, imageUrl: null as any },
+          ],
+          isDraft: true,
+        },
+        orgCaller
+      );
+
+      expect(updated.title).toBe("Editable Event Updated");
+      expect(updated.status).toBe("draft");
+      expect(updated.date).toBe("2026-12-20");
+
+      // Bad PUT payload through Hono returns descriptive validation message
+      vi.spyOn(ports.authProvider, "verifyToken").mockResolvedValueOnce({
+        userId: org.ownerId,
+        email: org.email,
+      });
+      const badRes = await app.request(`/api/v1/events/${created.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer valid-org-token",
+        },
+        body: JSON.stringify({ title: "" }),
+      });
+      expect(badRes.status).toBe(400);
+      const badJson = await badRes.json();
+      expect(badJson.error.message).toContain("title");
+    });
+
+    it("allows creating and updating an event with blank optional date and time fields and unlisted visibility through Hono routes", async () => {
+      const { app, services, ports } = container;
+
+      const org = await ports.orgRepo.create({
+        ownerId: "owner-blank",
+        name: "Blank Fields Org",
+        email: "blank@org.com",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      const orgCaller = {
+        userId: org.ownerId,
+        role: "organiser" as const,
+        orgId: org.id,
+        isOrgApproved: true,
+      };
+
+      vi.spyOn(ports.authProvider, "verifyToken").mockResolvedValueOnce({
+        userId: org.ownerId,
+        email: org.email,
+      });
+      const createRes = await app.request("/api/v1/events", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer valid-blank-org-token",
+        },
+        body: JSON.stringify({
+          title: "Unlisted Blank Fields Event",
+          description: "Testing blank date time fields and unlisted visibility",
+          category: "General",
+          imageKey: "events/banner.jpg",
+          date: "2026-12-25",
           time: null,
           endDate: null,
           endTime: null,
@@ -1336,20 +1679,26 @@ describe("API Service Layer Tests", () => {
           cancellationPolicy: null,
           refundPolicy: null,
           photographyPolicy: null,
-          visibility: "private",
-          tickets: [{ name: "Standard", price: 0, quantity: 50 }],
-        },
-        orgCaller
-      );
-
-      expect(created.id).toBeDefined();
-      expect(created.visibility).toBe("private");
+          visibility: "unlisted",
+        }),
+      });
+      expect(createRes.status).toBe(201);
+      const created = await createRes.json();
+      expect(created.visibility).toBe("unlisted");
       expect(created.registrationDeadline).toBeNull();
       expect(created.endDate).toBeNull();
 
-      const updated = await services.eventService.updateEvent(
-        created.id,
-        {
+      vi.spyOn(ports.authProvider, "verifyToken").mockResolvedValueOnce({
+        userId: org.ownerId,
+        email: org.email,
+      });
+      const updateRes = await app.request(`/api/v1/events/${created.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer valid-blank-org-token",
+        },
+        body: JSON.stringify({
           title: "Updated Blank Fields Private Event",
           registrationDeadline: null,
           registrationEndTime: null,
@@ -1359,19 +1708,20 @@ describe("API Service Layer Tests", () => {
           refundPolicy: null,
           photographyPolicy: null,
           visibility: "private",
-        },
-        orgCaller
-      );
-
-      expect(updated.id).toBe(created.id);
+        }),
+      });
+      expect(updateRes.status).toBe(200);
+      const updated = await updateRes.json();
       expect(updated.title).toBe("Updated Blank Fields Private Event");
-      expect(updated.registrationDeadline).toBeNull();
+      expect(updated.visibility).toBe("private");
 
       const anonList = await services.eventService.listEvents({});
       expect(anonList.items.some((e: any) => e.id === created.id)).toBe(false);
 
       const outsider = { userId: "outsider-user", role: "attendee" as const };
-      await expect(services.eventService.getEvent(created.id, outsider)).rejects.toThrow("You don't have access to view this event");
+      await expect(services.eventService.getEvent(created.id, outsider)).rejects.toThrow(
+        "This private event is only accessible to members of the hosting organisation"
+      );
 
       await ports.memberRepo.create({
         organisationId: org.id,
