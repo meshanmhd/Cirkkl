@@ -56,6 +56,9 @@ export interface EventRepo {
   findRoles(
     eventId: string
   ): Promise<Array<{ id: string; eventId: string; userId: string; role: string }>>;
+  findManagedByUser(
+    userId: string
+  ): Promise<Array<{ event: Event; role: "manager" | "volunteer" | "viewer" }>>;
   assignRole(
     eventId: string,
     userId: string,

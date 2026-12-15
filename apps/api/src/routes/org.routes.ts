@@ -14,12 +14,12 @@ import {
   UpdateMemberRoleInputSchema,
 } from "@cirkkl/contracts";
 import { OrgService } from "../services/org.service";
-import { requireOrg } from "./middleware/auth";
+import { requireOrg, requireUser } from "./middleware/auth";
 
 export function createOrgRoutes(orgService: OrgService) {
   const router = new Hono();
 
-  router.use("*", requireOrg());
+  router.use("*", requireUser());
 
   router.get("/events/:eventId/registrations", async (c) => {
     const caller = c.get("caller");
@@ -93,7 +93,7 @@ export function createOrgRoutes(orgService: OrgService) {
     return c.json(result, 200);
   });
 
-  router.get("/members", async (c) => {
+  router.get("/members", requireOrg(), async (c) => {
     const caller = c.get("caller");
     const query = c.req.query();
     const parsed = ListMembersInputSchema.parse(query);
@@ -101,7 +101,7 @@ export function createOrgRoutes(orgService: OrgService) {
     return c.json(result, 200);
   });
 
-  router.patch("/members/:memberId/role", async (c) => {
+  router.patch("/members/:memberId/role", requireOrg(), async (c) => {
     const caller = c.get("caller");
     const memberId = c.req.param("memberId");
     const body = await c.req.json();

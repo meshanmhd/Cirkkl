@@ -7,7 +7,7 @@ import { api, getErrorMessage } from "@/lib/api";
 import {
   ArrowLeft, LayoutDashboard, Users, CheckSquare, Shield,
   Calendar, MapPin, Globe, Tag, Eye, EyeOff,
-  Edit, Trash2, Search, Check, X, AlertTriangle, UserPlus, Download, ScanLine, Image as ImageIcon, MoreHorizontal, RefreshCw, ChevronDown, Plus, FileText, CheckCircle2, Clock
+  Edit, Trash2, Search, Check, X, AlertTriangle, UserPlus, Download, ScanLine, Image as ImageIcon, MoreHorizontal, RefreshCw, ChevronDown, Plus, FileText, CheckCircle2, Clock, Link2
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -25,9 +25,9 @@ const SECTIONS = [
 ];
 
 const ROLE_OPTIONS = [
-  { value: "admin", label: "Admin", desc: "Full access" },
   { value: "manager", label: "Manager", desc: "Registration + Attendance" },
-  { value: "viewer", label: "Viewer", desc: "Attendance only" },
+  { value: "volunteer", label: "Volunteer", desc: "View Registration + Attendance" },
+  { value: "viewer", label: "Viewer", desc: "View Only" },
 ];
 
 function getInitials(name: string | null) {
@@ -49,15 +49,15 @@ function formatDateTime(d: string | null) {
 
 function SectionCard({ id, title, subtitle, action, children }: { id: string; title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; }) {
   return (
-    <div id={id} className="bg-white rounded-[20px] border border-[#E5E5EA] scroll-mt-8">
+    <div id={id} className="bg-white rounded-[20px] border border-[#E5E5EA] scroll-mt-8 w-full min-w-0">
       <div className="px-6 py-4 border-b border-[#E5E5EA] flex items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-[15px] font-bold text-[#111111]">{title}</h2>
           {subtitle && <p className="text-[12px] text-[#6E6E73] mt-0.5">{subtitle}</p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </div>
-      <div className="p-6 flex flex-col gap-5">{children}</div>
+      <div className="p-6 flex flex-col gap-5 min-w-0">{children}</div>
     </div>
   );
 }
@@ -78,11 +78,33 @@ interface Props {
   orgMembers: any[];
   eventRoles: any[];
   eventId: string;
+  siteUrl?: string;
+  userRole?: "owner" | "manager" | "volunteer" | "viewer";
+  standalone?: boolean;
+  orgAdmin?: { id: string; name: string; email?: string | null; role: "admin" };
   teams?: any[];
   teamMembers?: any[];
 }
-export function EventManagePage({ event: initialEvent, registrations: initialRegs, profiles, orgMembers, eventRoles: initialRoles, eventId, teams: initialTeams = [], teamMembers = [] }: Props) {
+export function EventManagePage({ event: initialEvent, registrations: initialRegs, profiles, orgMembers, eventRoles: initialRoles, eventId, siteUrl = "https://cirkkl.com", userRole = "owner", standalone = false, orgAdmin, teams: initialTeams = [], teamMembers = [] }: Props) {
   const router = useRouter();
+  const canEdit = userRole === "owner";
+  const canViewRegistrations = true;
+  const canEditRegistrations = userRole === "owner" || userRole === "manager";
+  const canViewAttendance = true;
+  const canMarkAttendance = userRole === "owner" || userRole === "manager" || userRole === "volunteer";
+  const canManageRoles = userRole === "owner";
+  const basePath = standalone ? "/manage-events" : "/dashboard/events";
+  const visibleSections = useMemo(
+    () =>
+      SECTIONS.filter((s) => {
+        if (s.id === "registration") return canViewRegistrations;
+        if (s.id === "attendance") return canViewAttendance;
+        if (s.id === "roles") return canManageRoles;
+        return true;
+      }),
+    [canViewRegistrations, canViewAttendance, canManageRoles]
+  );
+
   const [activeSection, setActiveSection] = useState("overview");
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [event, setEvent] = useState(initialEvent);
@@ -90,14 +112,18 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
   const [localTeams, setLocalTeams] = useState(initialTeams);
   const [localProfiles, setLocalProfiles] = useState(profiles);
   const [localTeamMembers, setLocalTeamMembers] = useState(teamMembers);
-  const [eventRoles, setEventRoles] = useState(initialRoles);
+  const [localRolesMembers, setLocalRolesMembers] = useState(orgMembers);
+  const [localOrgAdmin, setLocalOrgAdmin] = useState(orgAdmin);
+  const [eventRoles, setEventRoles] = useState(() => (initialRoles || []).filter((r: any) => r.role !== "host"));
 
   useEffect(() => { setEvent(initialEvent); }, [initialEvent]);
   useEffect(() => { setRegs(initialRegs); }, [initialRegs]);
   useEffect(() => { setLocalTeams(initialTeams); }, [initialTeams]);
   useEffect(() => { setLocalProfiles(profiles); }, [profiles]);
   useEffect(() => { setLocalTeamMembers(teamMembers); }, [teamMembers]);
-  useEffect(() => { setEventRoles(initialRoles); }, [initialRoles]);
+  useEffect(() => { setLocalRolesMembers(orgMembers); }, [orgMembers]);
+  useEffect(() => { setLocalOrgAdmin(orgAdmin); }, [orgAdmin]);
+  useEffect(() => { setEventRoles((initialRoles || []).filter((r: any) => r.role !== "host")); }, [initialRoles]);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -105,13 +131,24 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
   const [regFilterStatus, setRegFilterStatus] = useState("all");
   const [attSearch, setAttSearch] = useState("");
   const [addRoleOpen, setAddRoleOpen] = useState(false);
+  const [editingRole, setEditingRole] = useState<any>(null);
   const [addRoleMember, setAddRoleMember] = useState<string>("");
   const [addRoleValue, setAddRoleValue] = useState("viewer");
   const [savingRole, setSavingRole] = useState(false);
+  const [roleToDelete, setRoleToDelete] = useState<any>(null);
+  const [deletingRole, setDeletingRole] = useState(false);
   const [viewingReg, setViewingReg] = useState<any>(null);
   const [regToDelete, setRegToDelete] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sectionIds = SECTIONS.map(s => s.id);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const profileMap = useMemo(() => {
     const m: Record<string, any> = {};
@@ -119,11 +156,26 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
     return m;
   }, [localProfiles]);
 
+  const dedupedMembers = useMemo(() => {
+    const seen = new Map<string, any>();
+    (localRolesMembers || []).forEach((mObj: any) => {
+      const uid = mObj.userId || mObj.id;
+      if (!uid || seen.has(uid)) return;
+      seen.set(uid, {
+        ...mObj,
+        userId: uid,
+        id: uid,
+        full_name: mObj.full_name || mObj.name || mObj.email || "Member",
+      });
+    });
+    return Array.from(seen.values());
+  }, [localRolesMembers]);
+
   const memberMap = useMemo(() => {
     const m: Record<string, any> = {};
-    (orgMembers || []).forEach(mObj => { m[mObj.id] = mObj; });
+    dedupedMembers.forEach(mObj => { m[mObj.userId] = mObj; });
     return m;
-  }, [orgMembers]);
+  }, [dedupedMembers]);
 
   const teamMap = useMemo(() => {
     const m: Record<string, any> = {};
@@ -152,7 +204,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
     if (!r.attended) return false;
     const p = profileMap[r.user_id];
     const term = attSearch.toLowerCase();
-    return !term || p?.full_name?.toLowerCase().includes(term) || p?.email?.toLowerCase().includes(term);
+    return !term || p?.full_name?.toLowerCase().includes(term) || p?.email?.toLowerCase().includes(term) || r.ticket_code?.toLowerCase().includes(term);
   }), [regs, attSearch, profileMap]);
 
   const attendedCount = regs.filter(r => r.attended).length;
@@ -163,7 +215,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
     try {
       const [regsData, rolesData] = await Promise.all([
         api.org.getEventRegistrations(eventId),
-        api.org.getEventRoles(eventId),
+        canManageRoles ? api.org.getEventRoles(eventId) : Promise.resolve(null),
       ]);
       const mappedRegs = regsData.items.map(r => ({
         id: r.id,
@@ -207,12 +259,34 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
       setLocalTeams(mappedTeams);
       setLocalProfiles(mappedProfiles);
       setLocalTeamMembers(mappedTeamMembers);
-      setEventRoles(rolesData.roles.map(r => ({
-        id: r.id,
-        user_id: r.userId,
-        role: r.role,
-        event_id: r.eventId,
-      })));
+      if (rolesData) {
+        setEventRoles(
+          rolesData.roles.map(r => ({
+            id: r.id,
+            user_id: r.userId,
+            role: r.role,
+            event_id: r.eventId,
+            name: r.name,
+            email: r.email,
+          }))
+        );
+        if (rolesData.orgAdmin) {
+          setLocalOrgAdmin(rolesData.orgAdmin);
+        }
+        if (rolesData.availableMembers) {
+          setLocalRolesMembers(
+            rolesData.availableMembers.map(m => ({
+              id: m.userId,
+              userId: m.userId,
+              name: m.name,
+              full_name: m.name,
+              email: m.email,
+              role: m.role,
+              avatar_url: m.avatarUrl,
+            }))
+          );
+        }
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -276,22 +350,28 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
     }
   }
 
-  async function toggleAttendance(regId: string, current: boolean) {
-    try {
-      await api.org.toggleAttendance(eventId, regId, !current);
-      await refreshData();
-    } catch (err) {
-      alert(getErrorMessage(err));
-      await refreshData();
-    }
+  function openAddRoleModal() {
+    setEditingRole(null);
+    setAddRoleMember("");
+    setAddRoleValue("viewer");
+    setAddRoleOpen(true);
   }
 
-  async function addRole() {
-    if (!addRoleMember) return;
+  function openEditRoleModal(roleRow: any, displayName: string, displayEmail: string) {
+    setEditingRole({ ...roleRow, displayName, displayEmail });
+    setAddRoleMember(roleRow.user_id);
+    setAddRoleValue(roleRow.role || "viewer");
+    setAddRoleOpen(true);
+  }
+
+  async function saveRole() {
+    const targetUserId = editingRole ? editingRole.user_id : addRoleMember;
+    if (!targetUserId) return;
     setSavingRole(true);
     try {
-      await api.org.createEventRole(eventId, addRoleMember, addRoleValue);
+      await api.org.createEventRole(eventId, targetUserId, addRoleValue);
       setAddRoleOpen(false);
+      setEditingRole(null);
       setAddRoleMember("");
       setAddRoleValue("viewer");
       await refreshData();
@@ -302,13 +382,55 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
     }
   }
 
-  async function removeRole(id: string) {
+  async function confirmDeleteRole() {
+    if (!roleToDelete) return;
+    setDeletingRole(true);
     try {
-      await api.org.deleteEventRole(eventId, id);
+      await api.org.deleteEventRole(eventId, roleToDelete.id);
+      setRoleToDelete(null);
       await refreshData();
     } catch (err) {
       alert(getErrorMessage(err));
+    } finally {
+      setDeletingRole(false);
     }
+  }
+
+  async function copyEventLink() {
+    const baseUrl = siteUrl.replace(/\/+$/, "");
+    const url = `${baseUrl}/events/${event.id || eventId}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const input = document.createElement("textarea");
+        input.value = url;
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand("copy");
+        document.body.removeChild(input);
+      }
+      setCopiedLink(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  }
+
+  function downloadCSV(filename: string, rows: string[][]) {
+    const csv = rows
+      .map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function exportCSV() {
@@ -317,52 +439,100 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
       ...regs.map((r: any) => {
         const p = profileMap[r.user_id];
         return [p?.full_name ?? "-", p?.email ?? "-", r.ticket_code ?? "-", r.status ?? "-", formatDateTime(r.created_at)];
-      })
+      }),
     ];
-    const csv = rows.map(r => r.map((c: string) => `"${c}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = `${event.title}-registrations.csv`; a.click();
+    downloadCSV(`${event.title}-registrations.csv`, rows);
+  }
+
+  function exportAttendanceCSV() {
+    const attendedRows = regs.filter((r: any) => r.attended);
+    const rows = [
+      ["Name", "Email", "Ticket Code", "Time", "Status"],
+      ...attendedRows.map((r: any) => {
+        const p = profileMap[r.user_id];
+        const checkedTime = r.attended_at ? formatDateTime(r.attended_at) : formatDateTime(r.created_at);
+        return [p?.full_name ?? "-", p?.email ?? "-", r.ticket_code ?? "-", checkedTime, "Attended"];
+      }),
+    ];
+    downloadCSV(`${event.title}-attendance.csv`, rows);
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F7F8] flex flex-col items-center -mt-6 md:-mt-8">
-      <div className="sticky top-[56px] z-20 w-full max-w-6xl mx-auto px-6 pt-6 pb-2 bg-[#F7F7F8]">
-        <div className="bg-white rounded-[20px] border border-[#E5E5EA] px-4 h-[64px] flex items-center gap-4 shadow-sm">
-          <Link href="/dashboard/events" className="flex items-center gap-2 text-[13px] font-medium text-[#6E6E73] hover:text-[#111111] transition-colors">
-            <ArrowLeft size={15} strokeWidth={2} />
-            Events
-          </Link>
-          <div className="w-px h-4 bg-[#E5E5EA]" />
-          <p className="text-[14px] font-semibold text-[#111111] truncate flex-1">{event.title}</p>
-          <div className="flex items-center gap-2 shrink-0">
+    <div className={`min-h-screen w-full min-w-0 bg-[#F7F7F8] flex flex-col items-center ${standalone ? "" : "-mt-6 md:-mt-8"}`}>
+      <div className={`sticky ${standalone ? "top-0" : "top-[56px]"} z-20 w-full max-w-[1400px] mx-auto px-0 sm:px-2 pt-6 pb-2 bg-[#F7F7F8]`}>
+        <div className="bg-white rounded-[20px] border border-[#E5E5EA] px-4 py-3 md:py-0 md:h-[64px] flex flex-wrap md:flex-nowrap items-center justify-between gap-3 md:gap-4 shadow-sm">
+          <div className="flex items-center gap-3 md:gap-4 min-w-0 flex-1">
+            <Link href={standalone ? "/" : "/dashboard/events"} className="flex items-center gap-2 shrink-0 text-[13px] font-medium text-[#6E6E73] hover:text-[#111111] transition-colors">
+              <ArrowLeft size={15} strokeWidth={2} />
+              {standalone ? "Home" : "Events"}
+            </Link>
+            <div className="w-px h-4 bg-[#E5E5EA] shrink-0" />
+            <p className="text-[14px] font-semibold text-[#111111] truncate min-w-0">{event.title}</p>
+            {standalone && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] bg-[#F7F7F8] text-[13px] font-medium text-[#111111] capitalize shrink-0">
+                <Shield size={13} className="text-[#6E6E73]" />
+                {userRole}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0 max-w-full">
+            <button
+              type="button"
+              onClick={copyEventLink}
+              title={copiedLink ? "Link copied!" : "Copy event link"}
+              aria-label={copiedLink ? "Link copied" : "Copy event link"}
+              className={`w-8 h-8 rounded-[8px] flex items-center justify-center border transition-all ${
+                copiedLink
+                  ? "border-[#cfe467] bg-[#cfe467]/20 text-[#111111]"
+                  : "border-[#E5E5EA] text-[#6E6E73] hover:bg-[#F5F5F7] hover:text-[#111111]"
+              }`}
+            >
+              {copiedLink ? <Check size={13} /> : <Link2 size={13} />}
+            </button>
             <button onClick={refreshData} disabled={refreshing} className="w-8 h-8 rounded-[8px] flex items-center justify-center border border-[#E5E5EA] text-[#6E6E73] hover:bg-[#F5F5F7] transition-all disabled:opacity-50">
               <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
             </button>
-            <Link href={`/dashboard/events/${eventId}/attendance`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all">
-              <ScanLine size={13} />
-              Mark Attendance
-            </Link>
-            <button onClick={togglePublish} disabled={toggling} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all disabled:opacity-50">
-              {isPublished ? <EyeOff size={13} /> : <Eye size={13} />}
-              {isPublished ? "Unpublish" : "Publish"}
-            </button>
-            <Link href={`/dashboard/events/${eventId}/edit`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}>
-              <Edit size={13} />
-              Edit
-            </Link>
-            <button onClick={() => setDeleteConfirm(true)} className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#9E9EA7] hover:text-red-500 hover:bg-red-50 transition-all">
-              <Trash2 size={15} />
-            </button>
+            {canMarkAttendance && (
+              <Link href={`${basePath}/${eventId}/attendance`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all">
+                <ScanLine size={13} />
+                Mark Attendance
+              </Link>
+            )}
+            {canEdit && (
+              <>
+                <button onClick={togglePublish} disabled={toggling} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all disabled:opacity-50">
+                  {isPublished ? <EyeOff size={13} /> : <Eye size={13} />}
+                  {isPublished ? "Unpublish" : "Publish"}
+                </button>
+                <Link href={`${basePath}/${eventId}/edit`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}>
+                  <Edit size={13} />
+                  Edit
+                </Link>
+                <button onClick={() => setDeleteConfirm(true)} className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#9E9EA7] hover:text-red-500 hover:bg-red-50 transition-all">
+                  <Trash2 size={15} />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="flex flex-1 gap-6 px-6 pt-2 pb-4 max-w-6xl mx-auto w-full">
+      <div className="flex flex-col lg:flex-row flex-1 gap-4 lg:gap-6 px-0 sm:px-2 pt-2 pb-4 max-w-[1400px] mx-auto w-full min-w-0">
+        {visibleSections.length > 1 && (
+          <div className="flex lg:hidden gap-1.5 overflow-x-auto bg-white rounded-2xl border border-[#E5E5EA] p-1.5 shrink-0">
+            {visibleSections.map(({ id, label, icon: Icon }) => (
+              <button key={id} onClick={() => setActiveSection(id)}
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-[13px] font-medium whitespace-nowrap transition-all ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"}`}
+                style={activeSection === id ? { background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" } : {}}>
+                <Icon size={14} strokeWidth={1.8} />
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <aside className="hidden lg:block w-48 shrink-0">
-          <div className="sticky top-[160px] bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex flex-col gap-0.5">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <div className={`sticky ${standalone ? "top-[104px]" : "top-[160px]"} bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex flex-col gap-0.5`}>
+            {visibleSections.map(({ id, label, icon: Icon }) => (
               <button key={id} onClick={() => setActiveSection(id)}
                 className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"}`}
                 style={activeSection === id ? { background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" } : {}}>
@@ -630,7 +800,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
             </SectionCard>
           )}
 
-          {activeSection === "registration" && (
+          {activeSection === "registration" && canViewRegistrations && (
             <SectionCard id="registration" title="Registration" subtitle="Participants who have registered for this event"
               action={<button onClick={exportCSV} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] text-[12px] font-medium text-[#6E6E73] hover:bg-[#F5F5F7] transition-all"><Download size={12} />Export CSV</button>}>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -657,10 +827,10 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
               </div>
               <div className="overflow-x-auto rounded-[12px] border border-[#E5E5EA]">
                 <table className="w-full">
-                  <thead><tr className="border-b border-[#E5E5EA]">{[event.is_team_event ? "TEAM" : "PARTICIPANT", "TICKET CODE", "STATUS", "REGISTERED", ""].map(col => (<th key={col} className={`px-5 py-3 text-[11px] font-medium text-[#9E9EA7] tracking-[0.05em] uppercase whitespace-nowrap ${col === "TEAM" || col === "PARTICIPANT" ? "text-left" : "text-center"}`}>{col}</th>))}</tr></thead>
+                  <thead><tr className="border-b border-[#E5E5EA]">{[event.is_team_event ? "TEAM" : "PARTICIPANT", "TICKET CODE", "STATUS", "REGISTERED", ...(canEditRegistrations ? [""] : [])].map(col => (<th key={col} className={`px-5 py-3 text-[11px] font-medium text-[#9E9EA7] tracking-[0.05em] uppercase whitespace-nowrap ${col === "TEAM" || col === "PARTICIPANT" ? "text-left" : "text-center"}`}>{col}</th>))}</tr></thead>
                   <tbody>
                     {filteredRegs.length === 0 ? (
-                      <tr><td colSpan={5} className="py-12 text-center text-[13px] text-[#9E9EA7]">No registrations yet</td></tr>
+                      <tr><td colSpan={canEditRegistrations ? 5 : 4} className="py-12 text-center text-[13px] text-[#9E9EA7]">No registrations yet</td></tr>
                     ) : filteredRegs.map((r: any, idx: number) => {
                       const p = profileMap[r.user_id];
                       const team = r.team_id ? teamMap[r.team_id] : (event.is_team_event ? localTeams.find((t: any) => t.leader_id === r.user_id) : null);
@@ -686,20 +856,22 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                           <td className="px-5 py-3 text-center"><span className="text-[13px] text-[#6E6E73]">{r.ticket_code ?? "-"}</span></td>
                           <td className="px-5 py-3 text-center"><span className={`text-[13px] capitalize font-medium ${isCancelled ? 'text-red-500' : 'text-[#6E6E73]'}`}>{r.attended ? "attended" : (r.status ?? "-")}</span></td>
                           <td className="px-5 py-3 text-center"><span className="text-[13px] text-[#6E6E73] whitespace-nowrap">{formatDateTime(r.created_at)}</span></td>
-                          <td className="px-5 py-3 text-right">
-                            <div className="flex items-center justify-end" onClick={e => e.stopPropagation()}>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger className="w-8 h-8 flex items-center justify-center rounded-lg text-[#9E9EA7] hover:bg-[#F5F5F7] hover:text-[#111111] transition-all outline-none">
-                                  <MoreHorizontal size={16} />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-48 rounded-xl border-[#E5E5EA] shadow-lg p-1.5 z-[100] bg-white">
-                                  <DropdownMenuItem onClick={() => setRegToDelete(r)} className="group text-red-500 hover:text-[#111111] focus:text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] text-[13px] font-medium cursor-pointer flex items-center gap-2 py-2.5 px-3 rounded-lg outline-none transition-colors">
-                                    <Trash2 size={15} className="text-red-500 group-hover:text-[#111111] group-focus:text-[#111111] transition-colors" /> Cancel Registration
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          </td>
+                          {canEditRegistrations && (
+                            <td className="px-5 py-3 text-right">
+                              <div className="flex items-center justify-end" onClick={e => e.stopPropagation()}>
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger className="w-8 h-8 flex items-center justify-center rounded-lg text-[#9E9EA7] hover:bg-[#F5F5F7] hover:text-[#111111] transition-all outline-none">
+                                    <MoreHorizontal size={16} />
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-48 rounded-xl border-[#E5E5EA] shadow-lg p-1.5 z-[100] bg-white">
+                                    <DropdownMenuItem onClick={() => setRegToDelete(r)} className="group text-red-500 hover:text-[#111111] focus:text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] text-[13px] font-medium cursor-pointer flex items-center gap-2 py-2.5 px-3 rounded-lg outline-none transition-colors">
+                                      <Trash2 size={15} className="text-red-500 group-hover:text-[#111111] group-focus:text-[#111111] transition-colors" /> Cancel Registration
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -709,19 +881,32 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
             </SectionCard>
           )}
 
-          {activeSection === "attendance" && (
-            <SectionCard id="attendance" title="Attendance" subtitle="Mark attendance for approved registrants"
-              action={<div className="text-[13px] text-[#6E6E73]"><span className="font-bold text-[#111111]">{attendedCount}</span> / {approvedRegs.length} attended</div>}>
+          {activeSection === "attendance" && canViewAttendance && (
+            <SectionCard id="attendance" title="Attendance" subtitle="Participants checked in by scanning ticket QR"
+              action={
+                <div className="flex items-center gap-3">
+                  <div className="text-[13px] text-[#6E6E73]">
+                    <span className="font-bold text-[#111111]">{attendedCount}</span> / {approvedRegs.length} attended
+                  </div>
+                  <button
+                    onClick={exportAttendanceCSV}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] text-[12px] font-medium text-[#6E6E73] hover:bg-[#F5F5F7] transition-all"
+                  >
+                    <Download size={12} />
+                    Export CSV
+                  </button>
+                </div>
+              }>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9E9EA7] pointer-events-none" style={{ width: "14px", height: "14px" }} />
                 <input placeholder="Search attendees..." value={attSearch} onChange={e => setAttSearch(e.target.value)} className="w-full pl-9 pr-4 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] placeholder:text-[#9E9EA7] outline-none focus:border-[#cfe467] focus:ring-1 focus:ring-[#cfe467] transition-all" />
               </div>
               <div className="overflow-x-auto rounded-[12px] border border-[#E5E5EA]">
                 <table className="w-full">
-                  <thead><tr className="border-b border-[#E5E5EA]">{["PARTICIPANT", "TICKET CODE", "TIME"].map(col => (<th key={col} className={`px-5 py-3 text-[11px] font-medium text-[#9E9EA7] tracking-[0.05em] uppercase whitespace-nowrap ${col === "PARTICIPANT" ? "text-left" : "text-center"}`}>{col}</th>))}</tr></thead>
+                  <thead><tr className="border-b border-[#E5E5EA]">{["PARTICIPANT", "TICKET CODE", "TIME", "STATUS"].map(col => (<th key={col} className={`px-5 py-3 text-[11px] font-medium text-[#9E9EA7] tracking-[0.05em] uppercase whitespace-nowrap ${col === "PARTICIPANT" ? "text-left" : "text-center"}`}>{col}</th>))}</tr></thead>
                   <tbody>
                     {filteredAtt.length === 0 ? (
-                      <tr><td colSpan={3} className="py-12 text-center text-[13px] text-[#9E9EA7]">No approved registrants yet</td></tr>
+                      <tr><td colSpan={4} className="py-12 text-center text-[13px] text-[#9E9EA7]">No attended participants yet</td></tr>
                     ) : filteredAtt.map((r: any, idx: number) => {
                       const p = profileMap[r.user_id];
                       return (
@@ -729,6 +914,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                           <td className="px-5 py-3"><div className="flex items-center gap-2.5"><Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0"><AvatarImage src={p?.avatar_url ?? `https://api.dicebear.com/7.x/notionists/svg?seed=${r.user_id}`} /><AvatarFallback className="text-[10px] font-medium bg-[#F5F5F7]">{getInitials(p?.full_name)}</AvatarFallback></Avatar><div className="min-w-0"><p className="text-[13px] font-medium text-[#111111] truncate">{p?.full_name ?? "-"}</p><p className="text-[11px] text-[#9E9EA7] truncate">{p?.email ?? "-"}</p></div></div></td>
                           <td className="px-5 py-3 text-center"><span className="text-[13px] text-[#6E6E73]">{r.ticket_code ?? "-"}</span></td>
                           <td className="px-5 py-3 text-center"><span className="text-[13px] text-[#6E6E73] whitespace-nowrap">{r.attended_at ? formatDateTime(r.attended_at) : formatDateTime(r.created_at)}</span></td>
+                          <td className="px-5 py-3 text-center"><span className="text-[13px] font-medium text-[#6E6E73]">Attended</span></td>
                         </tr>
                       );
                     })}
@@ -738,25 +924,78 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
             </SectionCard>
           )}
 
-          {activeSection === "roles" && (
+          {activeSection === "roles" && canManageRoles && (
             <SectionCard id="roles" title="Roles" subtitle="Grant org members access to manage this event"
-              action={<button onClick={() => setAddRoleOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}><UserPlus size={13} />Add Member</button>}>
-              <div className="flex flex-col gap-2 text-[12px] text-[#6E6E73] mb-1">
-                {ROLE_OPTIONS.map(r => (<div key={r.value} className="flex items-center gap-2"><span className="font-semibold text-[#111111] w-16">{r.label}</span><span>{r.desc}</span></div>))}
+              action={<button onClick={openAddRoleModal} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}><UserPlus size={13} />Add Member</button>}>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#6E6E73] mb-1">
+                {ROLE_OPTIONS.map((r, i) => (
+                  <span key={r.value} className="inline-flex items-center gap-1.5">
+                    {i > 0 && <span className="text-[#D1D1D6] mr-1">|</span>}
+                    <span className="font-semibold text-[#111111]">{r.label}</span>
+                    <span>{r.desc}</span>
+                  </span>
+                ))}
               </div>
               <div className="overflow-x-auto rounded-[12px] border border-[#E5E5EA]">
                 <table className="w-full">
                   <thead><tr className="border-b border-[#E5E5EA]">{["MEMBER", "ROLE", ""].map(col => (<th key={col} className={`px-5 py-3 text-[11px] font-medium text-[#9E9EA7] tracking-[0.05em] uppercase whitespace-nowrap ${col === "MEMBER" ? "text-left" : "text-center"}`}>{col}</th>))}</tr></thead>
                   <tbody>
-                    {eventRoles.length === 0 ? (
-                      <tr><td colSpan={3} className="py-12 text-center text-[13px] text-[#9E9EA7]">No roles assigned yet</td></tr>
-                    ) : eventRoles.map((er: any, idx: number) => {
-                      const m = orgMembers.find((om: any) => om.id === er.user_id);
+                    {(() => {
+                      const adminName = localOrgAdmin?.name || event.organizer || "Organisation";
+                      const adminEmail = localOrgAdmin?.email || "";
+                      return (
+                        <tr className={`border-b border-[#F5F5F7] ${eventRoles.length === 0 ? "border-b-0" : ""}`}>
+                          <td className="px-5 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0">
+                                <AvatarFallback className="text-[10px] font-semibold bg-[#F5F5F7] text-[#111111]">
+                                  {getInitials(adminName)}
+                                </AvatarFallback>
+                              </Avatar>
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-medium text-[#111111] truncate">{adminName}</p>
+                                <p className="text-[11px] text-[#9E9EA7] truncate">{adminEmail || "Organisation Owner"}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3 text-center">
+                            <span className="text-[13px] font-medium text-[#111111]">Admin</span>
+                          </td>
+                          <td className="px-5 py-3 text-right" />
+                        </tr>
+                      );
+                    })()}
+                    {eventRoles.map((er: any, idx: number) => {
+                      const m = memberMap[er.user_id];
+                      const displayName = er.name || m?.full_name || m?.name || "Unknown";
+                      const displayEmail = er.email || m?.email || "-";
                       return (
                         <tr key={er.id} className={`border-b border-[#F5F5F7] hover:bg-[#FAFAFA] transition-colors ${idx === eventRoles.length - 1 ? "border-b-0" : ""}`}>
-                          <td className="px-5 py-3"><div className="flex items-center gap-2.5"><Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0"><AvatarImage src={m?.avatar_url ?? `https://api.dicebear.com/7.x/notionists/svg?seed=${er.user_id}`} /><AvatarFallback className="text-[10px] font-medium bg-[#F5F5F7]">{getInitials(m?.full_name)}</AvatarFallback></Avatar><div className="min-w-0"><p className="text-[13px] font-medium text-[#111111] truncate">{m?.full_name ?? "Unknown"}</p><p className="text-[11px] text-[#9E9EA7] truncate">{m?.email ?? "-"}</p></div></div></td>
+                          <td className="px-5 py-3"><div className="flex items-center gap-2.5"><Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0"><AvatarImage src={m?.avatar_url ?? `https://api.dicebear.com/7.x/notionists/svg?seed=${er.user_id}`} /><AvatarFallback className="text-[10px] font-medium bg-[#F5F5F7]">{getInitials(displayName)}</AvatarFallback></Avatar><div className="min-w-0"><p className="text-[13px] font-medium text-[#111111] truncate">{displayName}</p><p className="text-[11px] text-[#9E9EA7] truncate">{displayEmail}</p></div></div></td>
                           <td className="px-5 py-3 text-center"><span className="text-[13px] font-medium text-[#111111] capitalize">{er.role}</span></td>
-                          <td className="px-5 py-3 text-right"><button onClick={() => removeRole(er.id)} className="w-7 h-7 rounded-[6px] flex items-center justify-center ml-auto text-[#9E9EA7] hover:text-red-500 hover:bg-red-50 transition-all"><X size={13} /></button></td>
+                          <td className="px-5 py-3 text-right">
+                            <div className="flex items-center justify-end">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger className="w-8 h-8 flex items-center justify-center rounded-lg text-[#9E9EA7] hover:bg-[#F5F5F7] hover:text-[#111111] transition-all outline-none">
+                                  <MoreHorizontal size={16} />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-44 rounded-xl border-[#E5E5EA] shadow-lg p-1.5 z-[100] bg-white">
+                                  <DropdownMenuItem
+                                    onClick={() => openEditRoleModal(er, displayName, displayEmail)}
+                                    className="text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] text-[13px] font-medium cursor-pointer flex items-center gap-2 py-2 px-3 rounded-lg outline-none transition-colors"
+                                  >
+                                    <Edit size={14} className="text-[#6E6E73]" /> Edit Role
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() => setRoleToDelete({ ...er, displayName })}
+                                    className="group text-red-500 hover:text-[#111111] focus:text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] text-[13px] font-medium cursor-pointer flex items-center gap-2 py-2 px-3 rounded-lg outline-none transition-colors"
+                                  >
+                                    <Trash2 size={14} className="text-red-500 group-hover:text-[#111111] group-focus:text-[#111111] transition-colors" /> Delete Role
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </td>
                         </tr>
                       );
                     })}
@@ -782,16 +1021,27 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
         </DialogContent>
       </Dialog>
 
-      <Dialog open={addRoleOpen} onOpenChange={setAddRoleOpen}>
+      <Dialog open={addRoleOpen} onOpenChange={(open) => { setAddRoleOpen(open); if (!open) setEditingRole(null); }}>
         <DialogContent className="max-w-sm rounded-[20px] p-6">
-          <DialogHeader><DialogTitle className="text-[16px] font-bold text-[#111111]">Assign Role</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="text-[16px] font-bold text-[#111111]">{editingRole ? "Edit Role" : "Assign Role"}</DialogTitle></DialogHeader>
           <div className="flex flex-col gap-4 mt-2">
             <div>
               <label className="text-[12px] font-semibold text-[#111111] mb-2 block">Member</label>
-              <select value={addRoleMember} onChange={e => setAddRoleMember(e.target.value)} className="w-full px-3 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#cfe467] transition-all">
-                <option value="">Select a member...</option>
-                {orgMembers.filter((m: any) => !eventRoles.find((er: any) => er.user_id === m.id)).map((m: any) => (<option key={m.id} value={m.id}>{m.full_name ?? m.email}</option>))}
-              </select>
+              {editingRole ? (
+                <div className="px-3 py-2.5 rounded-[10px] border border-[#E5E5EA] bg-[#F7F7F8]">
+                  <p className="text-[13px] font-semibold text-[#111111] truncate">{editingRole.displayName}</p>
+                  {editingRole.displayEmail && editingRole.displayEmail !== "-" && (
+                    <p className="text-[11px] text-[#6E6E73] truncate">{editingRole.displayEmail}</p>
+                  )}
+                </div>
+              ) : (
+                <select value={addRoleMember} onChange={e => setAddRoleMember(e.target.value)} className="w-full px-3 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#cfe467] transition-all">
+                  <option value="">Select a member...</option>
+                  {dedupedMembers
+                    .filter(m => !eventRoles.some((er: any) => er.user_id === m.userId))
+                    .map(m => (<option key={m.userId} value={m.userId}>{m.full_name || m.email}</option>))}
+                </select>
+              )}
             </div>
             <div>
               <label className="text-[12px] font-semibold text-[#111111] mb-2 block">Role</label>
@@ -805,8 +1055,8 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
               </div>
             </div>
             <div className="flex gap-3 mt-1">
-              <button onClick={() => setAddRoleOpen(false)} className="flex-1 py-2.5 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all">Cancel</button>
-              <button onClick={addRole} disabled={!addRoleMember || savingRole} className="flex-1 py-2.5 rounded-[10px] text-[13px] font-semibold text-[#111111] transition-all disabled:opacity-50 hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}>{savingRole ? "Saving..." : "Assign"}</button>
+              <button onClick={() => { setAddRoleOpen(false); setEditingRole(null); }} className="flex-1 py-2.5 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all">Cancel</button>
+              <button onClick={saveRole} disabled={(!editingRole && !addRoleMember) || savingRole} className="flex-1 py-2.5 rounded-[10px] text-[13px] font-semibold text-[#111111] transition-all disabled:opacity-50 hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}>{savingRole ? "Saving..." : (editingRole ? "Save" : "Assign")}</button>
             </div>
           </div>
         </DialogContent>
@@ -1008,7 +1258,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
               </div>
 
               {/* Approve / Reject Footer */}
-              {event.approval_required && viewingReg.status === "pending" && (
+              {canEditRegistrations && event.approval_required && viewingReg.status === "pending" && (
                 <div className="px-5 py-4 border-t border-[#E5E5EA] bg-white flex items-center gap-3 shrink-0">
                   <button
                     onClick={() => { rejectReg(viewingReg.id); setViewingReg({...viewingReg, status: "rejected"}); }}
@@ -1026,6 +1276,37 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Role Confirmation Modal */}
+      <Dialog open={!!roleToDelete} onOpenChange={(open) => !open && !deletingRole && setRoleToDelete(null)}>
+        <DialogContent className="max-w-sm rounded-[24px] p-6 overflow-hidden shadow-xl border border-[#E5E5EA] bg-white text-center flex flex-col items-center gap-4">
+          <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center shrink-0">
+            <Trash2 size={20} className="text-red-500" />
+          </div>
+          <div>
+            <DialogTitle className="text-[17px] font-bold text-[#111111]">Remove Role?</DialogTitle>
+            <p className="text-[13px] text-[#6E6E73] mt-2">
+              Are you sure you want to remove the <span className="font-semibold text-[#111111] capitalize">{roleToDelete?.role}</span> role from <span className="font-semibold text-[#111111]">{roleToDelete?.displayName || "this member"}</span>?
+            </p>
+          </div>
+          <div className="flex gap-3 w-full mt-2">
+            <button
+              onClick={() => setRoleToDelete(null)}
+              disabled={deletingRole}
+              className="flex-1 px-4 py-2.5 bg-white border border-[#E5E5EA] rounded-[10px] text-[13px] font-semibold text-[#111111] hover:bg-[#F5F5F7] transition-colors disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={confirmDeleteRole}
+              disabled={deletingRole}
+              className="flex-1 px-4 py-2.5 bg-red-500 text-white rounded-[10px] text-[13px] font-semibold hover:bg-red-600 transition-colors disabled:opacity-50"
+            >
+              {deletingRole ? "Removing..." : "Yes, Delete"}
+            </button>
+          </div>
         </DialogContent>
       </Dialog>
 

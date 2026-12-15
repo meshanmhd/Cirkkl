@@ -504,17 +504,75 @@ export class KyselyEventRepo implements EventRepo {
     }
   }
 
+  async findManagedByUser(
+    userId: string
+  ): Promise<Array<{ event: Event; role: "manager" | "volunteer" | "viewer" }>> {
+    const roleRows = await this.db
+      .selectFrom("event_roles")
+      .select(["event_id", "role"])
+      .where("user_id", "=", userId)
+      .where("role", "in", ["manager", "volunteer", "viewer"])
+      .execute();
+
+    if (roleRows.length === 0) return [];
+
+    const roleByEventId = new Map<string, "manager" | "volunteer" | "viewer">();
+    const priority: Record<string, number> = { manager: 3, volunteer: 2, viewer: 1 };
+    for (const r of roleRows) {
+      const role = r.role as "manager" | "volunteer" | "viewer";
+      const existing = roleByEventId.get(r.event_id);
+      if (!existing || priority[role] > priority[existing]) {
+        roleByEventId.set(r.event_id, role);
+      }
+    }
+
+    const eventIds = Array.from(roleByEventId.keys());
+    const eventRows = await this.db
+      .selectFrom("events")
+      .selectAll()
+      .where("id", "in", eventIds)
+      .orderBy("created_at", "desc")
+      .execute();
+
+    return eventRows.map((row) => ({
+      event: this.mapRowToEvent(row),
+      role: roleByEventId.get(row.id)!,
+    }));
+  }
+
   async assignRole(
     eventId: string,
     userId: string,
     role: string
   ): Promise<{ id: string; eventId: string; userId: string; role: string }> {
+    const existing = await this.db
+      .selectFrom("event_roles")
+      .select(["id", "role"])
+      .where("event_id", "=", eventId)
+      .where("user_id", "=", userId)
+      .where("role", "in", ["manager", "volunteer", "viewer"])
+      .executeTakeFirst();
+
+    if (existing) {
+      await this.db
+        .updateTable("event_roles")
+        .set({ role })
+        .where("id", "=", existing.id)
+        .execute();
+      return { id: existing.id, eventId, userId, role };
+    }
+
     const id = crypto.randomUUID();
     await this.db.insertInto("event_roles").values({ id, event_id: eventId, user_id: userId, role }).execute();
     return { id, eventId, userId, role };
   }
 
   async removeRole(eventId: string, roleId: string): Promise<void> {
-    await this.db.deleteFrom("event_roles").where("id", "=", roleId).where("event_id", "=", eventId).execute();
+    await this.db
+      .deleteFrom("event_roles")
+      .where("id", "=", roleId)
+      .where("event_id", "=", eventId)
+      .where("role", "!=", "host")
+      .execute();
   }
 }

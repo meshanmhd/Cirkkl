@@ -120,7 +120,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
   }
 
   const authService = new AuthService(authProvider, orgRepo, profileRepo);
-  const eventService = new EventService(eventRepo, ticketRepo, transactionRunner, memberRepo);
+  const eventService = new EventService(eventRepo, ticketRepo, transactionRunner, memberRepo, orgRepo);
   const registrationService = new RegistrationService(
     registrationRepo,
     eventRepo,
@@ -138,7 +138,8 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     memberRepo,
     profileRepo,
     notificationRepo,
-    transactionRunner
+    transactionRunner,
+    orgRepo
   );
   const notificationService = new NotificationService(notificationRepo, realtimeProvider);
   const profileService = new ProfileService(profileRepo, storageProvider);

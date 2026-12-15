@@ -8,11 +8,10 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
   const { id } = await params;
 
   try {
-    const [event, regData, roleData, membersData] = await Promise.all([
+    const [event, regData, roleData] = await Promise.all([
       api.events.getForOrg(id),
       api.org.getEventRegistrations(id),
       api.org.getEventRoles(id),
-      api.org.listMembers(),
     ]);
 
     const registrations = regData.items.map(r => ({
@@ -61,26 +60,19 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
       user_id: r.userId,
       role: r.role,
       event_id: r.eventId,
+      name: r.name,
+      email: r.email,
     }));
 
-    const orgMembers = membersData.items.flatMap(m => [
-      {
-        id: m.userId,
-        name: m.name,
-        full_name: m.name,
-        email: m.email,
-        role: m.role,
-        avatar_url: m.avatarUrl,
-      },
-      {
-        id: m.id,
-        name: m.name,
-        full_name: m.name,
-        email: m.email,
-        role: m.role,
-        avatar_url: m.avatarUrl,
-      }
-    ]);
+    const orgMembers = roleData.availableMembers.map(m => ({
+      id: m.userId,
+      userId: m.userId,
+      name: m.name,
+      full_name: m.name,
+      email: m.email,
+      role: m.role,
+      avatar_url: m.avatarUrl ?? null,
+    }));
 
     const mappedEvent = {
       ...event,
@@ -105,6 +97,11 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
       ticket_types: event.ticketTypes ?? (event as any).ticket_types,
     };
 
+    const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL || "";
+    const normalizedSiteUrl = rawSiteUrl.replace(/\/+$/, "");
+    const isLocalUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalizedSiteUrl);
+    const siteUrl = normalizedSiteUrl && !isLocalUrl ? normalizedSiteUrl : "https://cirkkl.com";
+
     return (
       <EventManagePage
         event={mappedEvent}
@@ -113,6 +110,8 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
         orgMembers={orgMembers}
         eventRoles={eventRoles}
         eventId={id}
+        siteUrl={siteUrl}
+        orgAdmin={roleData.orgAdmin}
         teams={teams}
         teamMembers={teamMembers}
       />

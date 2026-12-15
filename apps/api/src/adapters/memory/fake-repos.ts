@@ -192,12 +192,38 @@ export class MemoryEventRepo implements EventRepo {
     return this.roles.get(eventId) ?? [];
   }
 
+  async findManagedByUser(
+    userId: string
+  ): Promise<Array<{ event: Event; role: "manager" | "volunteer" | "viewer" }>> {
+    const priority: Record<string, number> = { manager: 3, volunteer: 2, viewer: 1 };
+    const results: Array<{ event: Event; role: "manager" | "volunteer" | "viewer" }> = [];
+    for (const [eventId, list] of this.roles.entries()) {
+      const matching = list.filter(
+        (r) => r.userId === userId && (r.role === "manager" || r.role === "volunteer" || r.role === "viewer")
+      );
+      if (matching.length === 0) continue;
+      matching.sort((a, b) => (priority[b.role] ?? 0) - (priority[a.role] ?? 0));
+      const event = this.events.get(eventId);
+      if (event) {
+        results.push({ event, role: matching[0].role as "manager" | "volunteer" | "viewer" });
+      }
+    }
+    return results.sort((a, b) => b.event.createdAt.getTime() - a.event.createdAt.getTime());
+  }
+
   async assignRole(
     eventId: string,
     userId: string,
     role: string
   ): Promise<{ id: string; eventId: string; userId: string; role: string }> {
     const list = this.roles.get(eventId) ?? [];
+    const existing = list.find(
+      (r) => r.userId === userId && (r.role === "manager" || r.role === "volunteer" || r.role === "viewer")
+    );
+    if (existing) {
+      existing.role = role;
+      return existing;
+    }
     const item = { id: crypto.randomUUID(), eventId, userId, role };
     list.push(item);
     this.roles.set(eventId, list);
@@ -208,7 +234,7 @@ export class MemoryEventRepo implements EventRepo {
     const list = this.roles.get(eventId) ?? [];
     this.roles.set(
       eventId,
-      list.filter((r) => r.id !== roleId)
+      list.filter((r) => !(r.id === roleId && r.role !== "host"))
     );
   }
 }

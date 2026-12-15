@@ -6,7 +6,17 @@ import { ArrowLeft, CheckCircle2, XCircle, X, AlertTriangle } from "lucide-react
 import { Scanner } from "@yudiel/react-qr-scanner";
 import { processAttendanceScan, confirmAttendance } from "./actions";
 
-export default function AttendanceScanner({ eventId, eventTitle }: { eventId: string; eventTitle: string }) {
+export default function AttendanceScanner({
+  eventId,
+  eventTitle,
+  backHref,
+  fullWidth = false,
+}: {
+  eventId: string;
+  eventTitle: string;
+  backHref?: string;
+  fullWidth?: boolean;
+}) {
   const [scanning, setScanning] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [scanResult, setScanResult] = useState<any>(null);
@@ -91,7 +101,7 @@ export default function AttendanceScanner({ eventId, eventTitle }: { eventId: st
   };
 
   return (
-    <div className="fixed inset-0 top-[56px] md:left-[240px] z-20 bg-black overflow-hidden">
+    <div className={`fixed inset-0 ${fullWidth ? "top-0 left-0" : "top-[56px] md:left-[240px]"} z-20 bg-black overflow-hidden`}>
       
       {/* Scanner Background (Full Screen) */}
       <div className="absolute inset-0 z-0">
@@ -125,7 +135,7 @@ export default function AttendanceScanner({ eventId, eventTitle }: { eventId: st
       {/* Top Bar - Modern Floating Design */}
       <div className="w-full absolute top-0 left-0 right-0 px-4 pt-4 pb-2 z-30">
         <div className="w-full max-w-3xl mx-auto bg-white/90 backdrop-blur-md border border-white/40 shadow-[0_4px_24px_rgba(0,0,0,0.08)] rounded-full p-2 flex items-center justify-between text-[#111111]">
-          <Link href={`/dashboard/events/${eventId}`} className="w-10 h-10 rounded-full bg-black/5 flex items-center justify-center hover:bg-black/10 transition-all text-[#111111] pointer-events-auto">
+          <Link href={backHref || `/dashboard/events/${eventId}`} className="w-10 h-10 rounded-full bg-black/5 flex items-center justify-center hover:bg-black/10 transition-all text-[#111111] pointer-events-auto">
             <ArrowLeft size={18} strokeWidth={2.5} />
           </Link>
           <p className="font-bold text-[14px] truncate px-4 flex-1 text-center tracking-tight">{eventTitle}</p>

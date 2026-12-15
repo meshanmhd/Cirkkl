@@ -100,13 +100,19 @@ export const ToggleAttendanceOutputSchema = z.object({
 });
 export type ToggleAttendanceOutput = z.infer<typeof ToggleAttendanceOutputSchema>;
 
+export const EventManagementRoleSchema = z.enum(["manager", "volunteer", "viewer"]);
+export type EventManagementRole = z.infer<typeof EventManagementRoleSchema>;
+
+export const EventAccessRoleSchema = z.enum(["owner", "manager", "volunteer", "viewer"]);
+export type EventAccessRole = z.infer<typeof EventAccessRoleSchema>;
+
 export const EventRoleMemberSchema = z.object({
   id: z.string().uuid(),
   eventId: z.string(),
   userId: z.string().uuid(),
   name: z.string(),
   email: z.string().nullable().optional().default(""),
-  role: z.string(),
+  role: EventManagementRoleSchema,
 });
 export type EventRoleMember = z.infer<typeof EventRoleMemberSchema>;
 
@@ -117,6 +123,7 @@ export const AvailableOrgMemberSchema = z.object({
   email: z.string().nullable().optional().default(""),
   role: z.string(),
   department: z.string().nullable().optional(),
+  avatarUrl: z.string().nullable().optional(),
 });
 export type AvailableOrgMember = z.infer<typeof AvailableOrgMemberSchema>;
 
@@ -128,13 +135,21 @@ export type GetEventRolesInput = z.infer<typeof GetEventRolesInputSchema>;
 export const GetEventRolesOutputSchema = z.object({
   roles: z.array(EventRoleMemberSchema),
   availableMembers: z.array(AvailableOrgMemberSchema),
+  orgAdmin: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      email: z.string().nullable().optional().default(""),
+      role: z.literal("admin"),
+    })
+    .optional(),
 });
 export type GetEventRolesOutput = z.infer<typeof GetEventRolesOutputSchema>;
 
 export const CreateEventRoleInputSchema = z.object({
   eventId: z.string().uuid(),
   userId: z.string().uuid(),
-  role: z.string(),
+  role: EventManagementRoleSchema,
 });
 export type CreateEventRoleInput = z.infer<typeof CreateEventRoleInputSchema>;
 

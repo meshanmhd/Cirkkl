@@ -1742,5 +1742,309 @@ describe("API Service Layer Tests", () => {
       expect(ownerEvent.id).toBe(created.id);
     });
   });
+
+  describe("event roles, notifications, and delegated access", () => {
+    it("assigns roles to org members only, sends notifications with role & org, and enforces admin/manager/viewer permissions through routes", async () => {
+      const { app, services, ports } = container;
+
+      const orgOwnerId = "11111111-1111-4111-8111-111111111111";
+      const adminUserId = "22222222-2222-4222-8222-222222222222";
+      const managerUserId = "33333333-3333-4333-8333-333333333333";
+      const volunteerUserId = "77777777-7777-4777-8777-777777777777";
+      const viewerUserId = "44444444-4444-4444-8444-444444444444";
+      const outsiderUserId = "55555555-5555-4555-8555-555555555555";
+      const attendeeUserId = "66666666-6666-4666-8666-666666666666";
+
+      const org = await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "Robotics Club",
+        email: "robotics@college.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: adminUserId,
+        name: "Admin Member",
+        email: "admin@college.edu",
+        role: "member",
+      });
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: managerUserId,
+        name: "Manager Member",
+        email: "manager@college.edu",
+        role: "member",
+      });
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: volunteerUserId,
+        name: "Volunteer Member",
+        email: "volunteer@college.edu",
+        role: "member",
+      });
+      const viewerMember = await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: viewerUserId,
+        name: "Viewer Member",
+        email: "viewer@college.edu",
+        role: "member",
+      });
+
+      const event = await ports.eventRepo.create({
+        organisationId: org.id,
+        title: "RoboWars Finals",
+        slug: "robowars-finals",
+        description: "Annual robotics competition",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "private",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      // Host role in event_roles should not appear in management roles or grant management access
+      await ports.eventRepo.setHosts(event.id, [outsiderUserId]);
+
+      const reg = await ports.registrationRepo.create({
+        eventId: event.id,
+        userId: attendeeUserId,
+        ticketCode: "CRK-ROBO1",
+        status: "pending",
+        attended: false,
+        isTeam: false,
+      });
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "owner-token") return { userId: orgOwnerId, email: "robotics@college.edu" };
+        if (token === "admin-token") return { userId: adminUserId, email: "admin@college.edu" };
+        if (token === "manager-token") return { userId: managerUserId, email: "manager@college.edu" };
+        if (token === "volunteer-token") return { userId: volunteerUserId, email: "volunteer@college.edu" };
+        if (token === "viewer-token") return { userId: viewerUserId, email: "viewer@college.edu" };
+        if (token === "outsider-token") return { userId: outsiderUserId, email: "outsider@college.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // Reject non-org-member role assignment
+      const outsiderAssignRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: outsiderUserId, role: "manager" }),
+      });
+      expect(outsiderAssignRes.status).toBe(400);
+
+      // Reject assigning admin (only the hosting org is admin) and invalid role string
+      const adminRoleRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: adminUserId, role: "admin" }),
+      });
+      expect(adminRoleRes.status).toBe(400);
+
+      const invalidRoleRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: adminUserId, role: "host" }),
+      });
+      expect(invalidRoleRes.status).toBe(400);
+
+      // Assign manager, volunteer, viewer
+      for (const [uid, role] of [
+        [managerUserId, "manager"],
+        [volunteerUserId, "volunteer"],
+        [viewerUserId, "viewer"],
+      ] as const) {
+        const res = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+          method: "POST",
+          headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: uid, role }),
+        });
+        expect(res.status).toBe(201);
+      }
+
+      // Re-assigning viewer updates existing row instead of duplicating
+      const reassignRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: viewerUserId, role: "viewer" }),
+      });
+      expect(reassignRes.status).toBe(201);
+
+      // getEventRoles returns orgAdmin + only manager/volunteer/viewer (not host) and no duplicates
+      const rolesListRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        headers: { Authorization: "Bearer owner-token" },
+      });
+      expect(rolesListRes.status).toBe(200);
+      const rolesList = await rolesListRes.json();
+      expect(rolesList.orgAdmin).toMatchObject({
+        id: org.id,
+        name: "Robotics Club",
+        email: "robotics@college.edu",
+        role: "admin",
+      });
+      expect(rolesList.roles).toHaveLength(3);
+      expect(rolesList.roles.some((r: any) => r.role === "host" || r.role === "admin")).toBe(false);
+
+      // Notifications were created with role and organisation name
+      const managerNotifs = await services.notificationService.list({
+        userId: managerUserId,
+        role: "attendee",
+      });
+      expect(managerNotifs.items.length).toBeGreaterThanOrEqual(1);
+      expect(managerNotifs.items[0].message).toContain("Robotics Club");
+      expect(managerNotifs.items[0].message).toContain("Manager");
+      expect(managerNotifs.items[0].message).toContain("RoboWars Finals");
+
+      // /api/v1/events/managed lists assigned events for member
+      const managedRes = await app.request("/api/v1/events/managed", {
+        headers: { Authorization: "Bearer manager-token" },
+      });
+      expect(managedRes.status).toBe(200);
+      const managedBody = await managedRes.json();
+      expect(managedBody.items).toHaveLength(1);
+      expect(managedBody.items[0].id).toBe(event.id);
+      expect(managedBody.items[0].role).toBe("manager");
+      expect(managedBody.items[0].organisationName).toBe("Robotics Club");
+
+      // Outsider (who is only host, not org member / not management role) cannot access /org/events/:id
+      const outsiderGetRes = await app.request(`/api/v1/org/events/${event.id}`, {
+        headers: { Authorization: "Bearer outsider-token" },
+      });
+      expect(outsiderGetRes.status).toBe(403);
+
+      // Viewer permissions: view-only (can view event & registrations, CANNOT approve/reject/cancel, scan/confirm/toggle attendance, edit, or manage roles)
+      const viewerGetRes = await app.request(`/api/v1/org/events/${event.id}`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(viewerGetRes.status).toBe(200);
+      const viewerEvent = await viewerGetRes.json();
+      expect(viewerEvent.myRole).toBe("viewer");
+
+      const viewerRegsRes = await app.request(`/api/v1/org/events/${event.id}/registrations`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(viewerRegsRes.status).toBe(200);
+
+      const viewerApproveRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/approve`,
+        { method: "POST", headers: { Authorization: "Bearer viewer-token" } }
+      );
+      expect(viewerApproveRes.status).toBe(403);
+
+      const viewerEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer viewer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Hacked" }),
+      });
+      expect(viewerEditRes.status).toBe(403);
+
+      const viewerRolesRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(viewerRolesRes.status).toBe(403);
+
+      const viewerScanRes = await app.request(`/api/v1/org/events/${event.id}/attendance/scan`, {
+        method: "POST",
+        headers: { Authorization: "Bearer viewer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ ticketCode: "CRK-ROBO1" }),
+      });
+      expect(viewerScanRes.status).toBe(403);
+
+      const viewerConfirmRes = await app.request(`/api/v1/org/events/${event.id}/attendance/confirm`, {
+        method: "POST",
+        headers: { Authorization: "Bearer viewer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ registrationId: reg.id }),
+      });
+      expect(viewerConfirmRes.status).toBe(403);
+
+      // Volunteer permissions: can view registrations & scan/confirm attendance, CANNOT approve/reject/cancel/edit/roles
+      const volunteerRegsRes = await app.request(`/api/v1/org/events/${event.id}/registrations`, {
+        headers: { Authorization: "Bearer volunteer-token" },
+      });
+      expect(volunteerRegsRes.status).toBe(200);
+
+      const volunteerApproveRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/approve`,
+        { method: "POST", headers: { Authorization: "Bearer volunteer-token" } }
+      );
+      expect(volunteerApproveRes.status).toBe(403);
+
+      const volunteerCancelRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/cancel`,
+        { method: "POST", headers: { Authorization: "Bearer volunteer-token" } }
+      );
+      expect(volunteerCancelRes.status).toBe(403);
+
+      const volunteerScanRes = await app.request(`/api/v1/org/events/${event.id}/attendance/scan`, {
+        method: "POST",
+        headers: { Authorization: "Bearer volunteer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ ticketCode: "CRK-ROBO1" }),
+      });
+      expect(volunteerScanRes.status).toBe(200);
+
+      const volunteerConfirmRes = await app.request(`/api/v1/org/events/${event.id}/attendance/confirm`, {
+        method: "POST",
+        headers: { Authorization: "Bearer volunteer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ registrationId: reg.id }),
+      });
+      expect(volunteerConfirmRes.status).toBe(200);
+
+      // Manager permissions: can approve registration, CANNOT edit event or manage roles
+      const managerApproveRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/approve`,
+        { method: "POST", headers: { Authorization: "Bearer manager-token" } }
+      );
+      expect(managerApproveRes.status).toBe(200);
+
+      const managerEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer manager-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Manager Hack" }),
+      });
+      expect(managerEditRes.status).toBe(403);
+
+      const managerRolesRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        headers: { Authorization: "Bearer manager-token" },
+      });
+      expect(managerRolesRes.status).toBe(403);
+
+      // Org owner (sole Admin) can edit event and view roles
+      const ownerEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "RoboWars Grand Finals" }),
+      });
+      expect(ownerEditRes.status).toBe(200);
+      expect((await ownerEditRes.json()).title).toBe("RoboWars Grand Finals");
+
+      // Unassigned member cannot access org members or edit
+      const unassignedMemberEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer admin-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Unauthorized Edit" }),
+      });
+      expect(unassignedMemberEditRes.status).toBe(403);
+
+      const adminOrgMembersRes = await app.request("/api/v1/org/members", {
+        headers: { Authorization: "Bearer admin-token" },
+      });
+      expect(adminOrgMembersRes.status).toBe(403);
+
+      // Removing a member from the org immediately revokes their event access & removes from /managed
+      await ports.memberRepo.delete(viewerMember.id);
+      const removedViewerRes = await app.request(`/api/v1/org/events/${event.id}`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(removedViewerRes.status).toBe(403);
+
+      const removedViewerManagedRes = await app.request("/api/v1/events/managed", {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect((await removedViewerManagedRes.json()).items).toHaveLength(0);
+    });
+  });
 });
 
