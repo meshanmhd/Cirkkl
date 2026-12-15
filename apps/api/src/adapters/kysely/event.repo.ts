@@ -11,18 +11,12 @@ import {
   PaginationOptions,
   Speaker,
 } from "../../ports/domain";
-
-function parseDateStr(d: any): string | null {
-  if (!d) return null;
-  if (d instanceof Date) return isNaN(d.getTime()) ? null : d.toISOString().split("T")[0];
-  const s = String(d).trim();
-  return s.includes("T") ? s.split("T")[0] : s.slice(0, 10);
-}
-
-function parseTimeStr(t: any): string | null {
-  if (!t) return null;
-  return String(t).trim().slice(0, 5);
-}
+import {
+  buildLocalDateTime,
+  filterAndSortPublicEvents,
+  parseDateStr,
+  parseTimeStr,
+} from "../../services/event-dates";
 
 export class KyselyEventRepo implements EventRepo {
   constructor(private readonly db: Kysely<Database>) {}
@@ -65,6 +59,24 @@ export class KyselyEventRepo implements EventRepo {
     const seatsAvailable = row.seats_available !== undefined && row.seats_available !== null ? Number(row.seats_available) : (row.seatsAvailable !== undefined && row.seatsAvailable !== null ? Number(row.seatsAvailable) : seats);
     const priceAmount = row.price_amount !== undefined && row.price_amount !== null ? Number(row.price_amount) : (row.priceAmount !== undefined && row.priceAmount !== null ? Number(row.priceAmount) : null);
 
+    const rawDateStr = parseDateStr(row.date);
+    const rawTimeStr = parseTimeStr(row.time);
+    const startDate = rawDateStr
+      ? buildLocalDateTime(rawDateStr, rawTimeStr, "00:00:00")
+      : new Date(row.start_date);
+
+    const rawEndDateStr = parseDateStr(row.end_date);
+    const rawEndTimeStr = parseTimeStr(row.end_time);
+    const endDate = rawEndDateStr
+      ? buildLocalDateTime(rawEndDateStr, rawEndTimeStr, "23:59:59")
+      : null;
+
+    const rawRegDeadlineStr = parseDateStr(row.registration_deadline);
+    const rawRegEndTimeStr = parseTimeStr(row.registration_end_time);
+    const registrationDeadline = rawRegDeadlineStr
+      ? buildLocalDateTime(rawRegDeadlineStr, rawRegEndTimeStr, "23:59:59")
+      : null;
+
     return {
       id: row.id,
       organisationId: row.org_id,
@@ -76,19 +88,19 @@ export class KyselyEventRepo implements EventRepo {
       organizer: row.organizer ?? null,
       venue: row.venue ?? null,
       city: row.city ?? null,
-      startDate: new Date(row.start_date || row.date),
-      endDate: row.end_date ? new Date(row.end_date) : null,
-      time: parseTimeStr(row.time),
-      endTime: parseTimeStr(row.end_time),
+      startDate,
+      endDate,
+      time: rawTimeStr,
+      endTime: rawEndTimeStr,
       location: row.location ?? row.venue ?? row.city ?? null,
       locationType: row.location_type ?? "physical",
       locationLink: row.location_link ?? null,
       meetingLink: row.meeting_link ?? null,
       platform: row.platform ?? null,
-      registrationDeadline: row.registration_deadline ? new Date(row.registration_deadline) : null,
-      registrationEndTime: parseTimeStr(row.registration_end_time),
+      registrationDeadline,
+      registrationEndTime: rawRegEndTimeStr,
       status: row.status as EventStatus,
-      visibility: row.visibility as EventVisibility,
+      visibility: (row.visibility || "public") as EventVisibility,
       isFeatured: Boolean(row.is_featured || row.featured),
       isPaid,
       price,
@@ -153,24 +165,14 @@ export class KyselyEventRepo implements EventRepo {
     cursor?: string;
     limit?: number;
   }): Promise<{ items: Event[]; nextCursor: string | null }> {
-    const limit = filters.limit ?? 20;
-    let query = this.db.selectFrom("events").selectAll().where("status", "=", "published");
+    let query = this.db
+      .selectFrom("events")
+      .selectAll()
+      .where("status", "=", "published")
+      .where((eb) => eb.or([eb("visibility", "=", "public"), eb("visibility", "is", null)]));
 
-    const now = new Date();
-    if (filters.timeFilter === "upcoming") {
-      query = query.where((eb) =>
-        eb.or([
-          eb("start_date", ">=", now),
-          eb("end_date", ">=", now),
-        ])
-      );
-    } else if (filters.timeFilter === "past") {
-      query = query.where((eb) =>
-        eb.and([
-          eb("start_date", "<", now),
-          eb.or([eb("end_date", "is", null), eb("end_date", "<", now)]),
-        ])
-      );
+    if (filters.category && filters.category.toLowerCase() !== "all") {
+      query = query.where("category", "ilike", filters.category.trim());
     }
 
     if (filters.search) {
@@ -180,24 +182,9 @@ export class KyselyEventRepo implements EventRepo {
       );
     }
 
-    if (filters.cursor) {
-      query = query.where("id", ">", filters.cursor);
-    }
-
-    const rows = await query.orderBy("start_date", "asc").orderBy("id", "asc").limit(limit + 1).execute();
-
-    let nextCursor: string | null = null;
-    let items = rows;
-    if (rows.length > limit) {
-      const nextItem = rows[limit];
-      nextCursor = nextItem.id;
-      items = rows.slice(0, limit);
-    }
-
-    return {
-      items: items.map((r) => this.mapRowToEvent(r)),
-      nextCursor,
-    };
+    const rows = await query.execute();
+    const mapped = rows.map((r) => this.mapRowToEvent(r));
+    return filterAndSortPublicEvents(mapped, filters);
   }
 
   async findMany(
@@ -365,7 +352,7 @@ export class KyselyEventRepo implements EventRepo {
     if (data.city !== undefined) values.city = data.city;
     if (data.startDate !== undefined) {
       values.start_date = data.startDate;
-      values.date = data.startDate ? data.startDate.toISOString().split("T")[0] : null;
+      values.date = data.startDate ? parseDateStr(data.startDate) : null;
     }
     if (data.time !== undefined) values.time = parseTimeStr(data.time);
     if (data.endDate !== undefined) values.end_date = parseDateStr(data.endDate);

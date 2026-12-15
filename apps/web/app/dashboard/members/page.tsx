@@ -8,7 +8,7 @@ export default async function MembersPage() {
   const data = await api.org.listMembers();
   const members = data.items.map((m) => ({
     id: m.id,
-    ckl_id: null,
+    ckl_id: m.cklId ?? null,
     full_name: m.name,
     avatar_url: m.avatarUrl ?? null,
     email: m.email ?? null,

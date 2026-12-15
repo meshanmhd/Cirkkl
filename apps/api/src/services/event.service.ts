@@ -1,25 +1,16 @@
-import { EventRepo, TicketRepo, TransactionRunner } from "../ports/repositories";
+import { EventRepo, MemberRepo, TicketRepo, TransactionRunner } from "../ports/repositories";
 import { Event, EventStatus, Ticket } from "../ports/domain";
 import { CallerContext } from "./auth.service";
+import { assertPrivateEventAccess } from "./event-access";
+import { buildLocalDateTime, parseDateStr, parseTimeStr } from "./event-dates";
 import { badRequest, conflict, forbidden, notFound } from "../errors";
-
-function parseDateStr(d: any): string | null {
-  if (!d) return null;
-  if (d instanceof Date) return isNaN(d.getTime()) ? null : d.toISOString().split("T")[0];
-  const s = String(d).trim();
-  return s.includes("T") ? s.split("T")[0] : s.slice(0, 10);
-}
-
-function parseTimeStr(t: any): string | null {
-  if (!t) return null;
-  return String(t).trim().slice(0, 5);
-}
 
 export class EventService {
   constructor(
     private readonly eventRepo: EventRepo,
     private readonly ticketRepo: TicketRepo,
-    private readonly transactionRunner: TransactionRunner
+    private readonly transactionRunner: TransactionRunner,
+    private readonly memberRepo?: MemberRepo
   ) {}
 
   async listEvents(input: {
@@ -37,11 +28,13 @@ export class EventService {
     };
   }
 
-  async getEvent(idOrSlug: string): Promise<any> {
+  async getEvent(idOrSlug: string, caller?: CallerContext): Promise<any> {
     const event = await this.eventRepo.findPublicByIdOrSlug(idOrSlug);
     if (!event) {
       throw notFound("Event not found");
     }
+
+    await assertPrivateEventAccess(event, caller, this.memberRepo);
 
     const [tickets, hosts] = await Promise.all([
       this.ticketRepo.findByEventId(event.id),
@@ -94,12 +87,12 @@ export class EventService {
 
     if (normDate && normRegDeadline) {
       const effectiveEndDate = normEndDate || normDate;
-      const effectiveEndTime = normEndDate ? (input.endTime || "23:59") : (input.endTime || input.time || "23:59");
-      const eventStartStr = `${normDate}T${input.time ? (input.time.length === 5 ? `${input.time}:00` : input.time) : "00:00:00"}`;
-      const eventEndStr = `${effectiveEndDate}T${effectiveEndTime.length === 5 ? `${effectiveEndTime}:00` : effectiveEndTime}`;
-      const regEndStr = `${normRegDeadline}T${input.registrationEndTime ? (input.registrationEndTime.length === 5 ? `${input.registrationEndTime}:00` : input.registrationEndTime) : "23:59:59"}`;
+      const effectiveEndTime = input.endTime || "23:59";
+      const eventStartDate = buildLocalDateTime(normDate, input.time, "00:00:00");
+      const eventEndDate = buildLocalDateTime(effectiveEndDate, effectiveEndTime, "23:59:59");
+      const regEndDate = buildLocalDateTime(normRegDeadline, input.registrationEndTime, "23:59:59");
 
-      if (new Date(regEndStr).getTime() < new Date(eventStartStr).getTime() || new Date(regEndStr).getTime() > new Date(eventEndStr).getTime()) {
+      if (regEndDate.getTime() < eventStartDate.getTime() || regEndDate.getTime() > eventEndDate.getTime()) {
         throw badRequest("Registration deadline must be between the event start date and end date");
       }
     }
@@ -115,16 +108,16 @@ export class EventService {
       description: input.description,
       venue: input.venue ?? null,
       city: input.city ?? null,
-      startDate: new Date(input.time ? `${normDate}T${input.time.length === 5 ? `${input.time}:00` : input.time}` : `${normDate}T00:00:00`),
-      endDate: normEndDate ? new Date(input.endTime ? `${normEndDate}T${input.endTime.length === 5 ? `${input.endTime}:00` : input.endTime}` : `${normEndDate}T23:59:59`) : null,
-      time: input.time ?? null,
-      endTime: input.endTime ?? null,
+      startDate: normDate ? buildLocalDateTime(normDate, input.time, "00:00:00") : new Date(),
+      endDate: normEndDate ? buildLocalDateTime(normEndDate, input.endTime, "23:59:59") : null,
+      time: parseTimeStr(input.time),
+      endTime: parseTimeStr(input.endTime),
       locationType: input.locationType ?? "physical",
       locationLink: input.locationLink ?? null,
       meetingLink: input.meetingLink ?? null,
       platform: input.platform ?? null,
-      registrationDeadline: normRegDeadline ? new Date(input.registrationEndTime ? `${normRegDeadline}T${input.registrationEndTime.length === 5 ? `${input.registrationEndTime}:00` : input.registrationEndTime}` : `${normRegDeadline}T23:59:59`) : null,
-      registrationEndTime: input.registrationEndTime ?? null,
+      registrationDeadline: normRegDeadline ? buildLocalDateTime(normRegDeadline, input.registrationEndTime, "23:59:59") : null,
+      registrationEndTime: parseTimeStr(input.registrationEndTime),
       status: input.isDraft ? "draft" : "published",
       visibility: input.visibility || "public",
       isFeatured: false,
@@ -207,12 +200,12 @@ export class EventService {
 
     if (effStartDate && effRegDate) {
       const targetEndDate = effEndDate || effStartDate;
-      const targetEndTime = effEndDate ? (effEndTime || "23:59") : (effEndTime || effStartTime || "23:59");
-      const eventStartStr = `${effStartDate}T${effStartTime ? (effStartTime.length === 5 ? `${effStartTime}:00` : effStartTime) : "00:00:00"}`;
-      const eventEndStr = `${targetEndDate}T${targetEndTime.length === 5 ? `${targetEndTime}:00` : targetEndTime}`;
-      const regEndStr = `${effRegDate}T${effRegEndTime ? (effRegEndTime.length === 5 ? `${effRegEndTime}:00` : effRegEndTime) : "23:59:59"}`;
+      const targetEndTime = effEndTime || "23:59";
+      const eventStartDate = buildLocalDateTime(effStartDate, effStartTime, "00:00:00");
+      const eventEndDate = buildLocalDateTime(targetEndDate, targetEndTime, "23:59:59");
+      const regEndDate = buildLocalDateTime(effRegDate, effRegEndTime, "23:59:59");
 
-      if (new Date(regEndStr).getTime() < new Date(eventStartStr).getTime() || new Date(regEndStr).getTime() > new Date(eventEndStr).getTime()) {
+      if (regEndDate.getTime() < eventStartDate.getTime() || regEndDate.getTime() > eventEndDate.getTime()) {
         throw badRequest("Registration deadline must be between the event start date and end date");
       }
     }
@@ -229,15 +222,15 @@ export class EventService {
       if (input.date !== undefined) {
         const dStr = parseDateStr(input.date);
         const timePart = input.time !== undefined ? input.time : (existing.time || "");
-        updateData.startDate = dStr ? new Date(timePart ? `${dStr}T${timePart.length === 5 ? `${timePart}:00` : timePart}` : `${dStr}T00:00:00`) : existing.startDate;
+        updateData.startDate = dStr ? buildLocalDateTime(dStr, timePart, "00:00:00") : existing.startDate;
       }
-      if (input.time !== undefined) updateData.time = input.time;
+      if (input.time !== undefined) updateData.time = parseTimeStr(input.time);
       if (input.endDate !== undefined) {
         const dStr = parseDateStr(input.endDate);
         const endTPart = input.endTime !== undefined ? input.endTime : (existing.endTime || "");
-        updateData.endDate = dStr ? new Date(endTPart ? `${dStr}T${endTPart.length === 5 ? `${endTPart}:00` : endTPart}` : `${dStr}T23:59:59`) : null;
+        updateData.endDate = dStr ? buildLocalDateTime(dStr, endTPart, "23:59:59") : null;
       }
-      if (input.endTime !== undefined) updateData.endTime = input.endTime;
+      if (input.endTime !== undefined) updateData.endTime = parseTimeStr(input.endTime);
       if (input.locationType !== undefined) updateData.locationType = input.locationType;
       if (input.locationLink !== undefined) updateData.locationLink = input.locationLink;
       if (input.meetingLink !== undefined) updateData.meetingLink = input.meetingLink;
@@ -245,10 +238,14 @@ export class EventService {
       if (input.registrationDeadline !== undefined) {
         const dStr = parseDateStr(input.registrationDeadline);
         const regEndTPart = input.registrationEndTime !== undefined ? input.registrationEndTime : (existing.registrationEndTime || "");
-        updateData.registrationDeadline = dStr ? new Date(regEndTPart ? `${dStr}T${regEndTPart.length === 5 ? `${regEndTPart}:00` : regEndTPart}` : `${dStr}T23:59:59`) : null;
+        updateData.registrationDeadline = dStr ? buildLocalDateTime(dStr, regEndTPart, "23:59:59") : null;
       }
-      if (input.registrationEndTime !== undefined) updateData.registrationEndTime = input.registrationEndTime;
-      if (input.status !== undefined) updateData.status = input.status;
+      if (input.registrationEndTime !== undefined) updateData.registrationEndTime = parseTimeStr(input.registrationEndTime);
+      if (input.status !== undefined) {
+        updateData.status = input.status;
+      } else if (input.isDraft !== undefined) {
+        updateData.status = input.isDraft ? "draft" : "published";
+      }
       if (input.visibility !== undefined) updateData.visibility = input.visibility;
       if (input.price !== undefined) {
         updateData.price = input.price;
@@ -376,7 +373,7 @@ export class EventService {
       id: e.id,
       title: e.title,
       slug: e.slug,
-      date: e.startDate ? e.startDate.toISOString().split("T")[0] : null,
+      date: parseDateStr(e.startDate),
       category: e.category || "General",
       status: e.status,
       visibility: e.visibility,
@@ -405,7 +402,10 @@ export class EventService {
       endDate: parseDateStr(event.endDate),
       endTime: parseTimeStr(event.endTime),
       location: event.location || event.venue || event.city || "Online",
-      locationType: event.locationType || "physical",
+      locationType:
+        event.locationType === "online" || event.locationType === "hybrid" || event.locationType === "physical"
+          ? event.locationType
+          : "physical",
       price: event.price || (event.isPaid ? "paid" : "free"),
       priceAmount: event.priceAmount,
       status: event.status,
@@ -431,10 +431,10 @@ export class EventService {
       cancellationPolicy: event.cancellationPolicy,
       refundPolicy: event.refundPolicy,
       photographyPolicy: event.photographyPolicy,
-      visibility: event.visibility,
+      visibility: event.visibility || "public",
       isTeamEvent: event.isTeamEvent,
-      teamMinSize: event.minTeamSize ?? 1,
-      teamMaxSize: event.maxTeamSize ?? 1,
+      teamMinSize: Math.max(1, event.minTeamSize ?? 1),
+      teamMaxSize: Math.max(1, event.maxTeamSize ?? 1),
       customFields: event.customFields || [],
       speakers: event.speakers || [],
       hosts: hosts || [],

@@ -1,8 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/server";
 import Link from "next/link";
-import { ArrowLeft, Calendar, Clock, MapPin, Ticket, User, Users, Globe, ExternalLink, Info, ShieldCheck, Banknote, Camera } from "lucide-react";
+import { ArrowLeft, Calendar, Clock, MapPin, Ticket, User, Users, Globe, ExternalLink, Info, ShieldCheck, Banknote, Camera, Lock } from "lucide-react";
 import { Metadata } from "next";
+import ServerNavbar from "@/components/layout/ServerNavbar";
+import Footer from "@/components/layout/Footer";
 import { SlideButton } from "@/components/ui/SlideButton";
 import { StickyRegisterBar } from "@/components/ui/StickyRegisterBar";
 import CursorGrid from "@/components/CursorGrid";
@@ -15,14 +17,17 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   try {
     const res = await api.events.get(id);
     return { title: `${res.title} | Campus Events` };
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      return { title: "Private Event | Cirkkl" };
+    }
     return { title: "Event Not Found" };
   }
 }
@@ -38,7 +43,51 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   try {
     const res = await api.events.get(id);
     apiEvent = res;
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      const needsAuth = err.status === 401;
+      return (
+        <>
+          <ServerNavbar />
+          <main className="min-h-screen bg-[#F7F7F8] pt-32 pb-24 px-6 flex items-center justify-center">
+            <div className="max-w-md w-full bg-white rounded-[20px] border border-[#E5E5EA] p-8 text-center">
+              <div className="w-12 h-12 rounded-[12px] border border-[#E5E5EA] bg-[#F5F5F7] flex items-center justify-center mx-auto mb-5">
+                <Lock size={20} className="text-[#111111]" strokeWidth={1.5} />
+              </div>
+              <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "#cfe467" }}>
+                Private Event
+              </p>
+              <h1 className="text-2xl font-bold tracking-tight text-[#111111] mb-3">
+                {needsAuth ? "Sign in to view this event" : "Members-only event"}
+              </h1>
+              <p className="text-sm leading-relaxed text-[#6E6E73] mb-7">
+                {needsAuth
+                  ? "This private event is only visible to members of the hosting organisation. Log in with your member account to continue."
+                  : "This private event is restricted to members of the hosting organisation."}
+              </p>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                {needsAuth && (
+                  <Link
+                    href={`/login?redirectTo=${encodeURIComponent(`/events/${id}`)}`}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-lg text-sm font-semibold text-[#111111] transition-all duration-200 hover:opacity-90 hover:scale-[1.02] active:scale-[0.98]"
+                    style={{ background: "#cfe467", boxShadow: "0 4px 20px rgba(207,228,103,0.35)" }}
+                  >
+                    Log in
+                  </Link>
+                )}
+                <Link
+                  href="/events"
+                  className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-3.5 rounded-lg text-sm font-semibold bg-[#F5F5F7] text-[#111111] hover:bg-[#E5E5EA] transition-colors"
+                >
+                  Browse Public Events
+                </Link>
+              </div>
+            </div>
+          </main>
+          <Footer />
+        </>
+      );
+    }
     notFound();
   }
 

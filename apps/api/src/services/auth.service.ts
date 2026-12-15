@@ -5,6 +5,7 @@ import { UserRole } from "../ports/domain";
 import { badRequest, tooManyRequests } from "../errors";
 import { RateLimiter } from "./rate-limiter";
 import { encryptOtp } from "../crypto";
+import { generateCklId } from "./profile.service";
 
 export interface CallerContext {
   userId: string;
@@ -87,6 +88,7 @@ export class AuthService {
           userId: res.userId,
           fullName: input.name || "",
           email: input.email,
+          cklId: generateCklId(),
           isProfileCompleted: false,
         });
       } catch {}
@@ -261,6 +263,13 @@ export class AuthService {
       isOtpVerified: boolean;
       isApproved: boolean;
     };
+    user?: {
+      id: string;
+      email: string | null;
+      name?: string;
+      role: "organisation" | "member";
+      qrCode?: string | null;
+    };
   }> {
     try {
       const org = (await this.orgRepo.findById(userId)) ?? (await this.orgRepo.findByOwnerId(userId));
@@ -278,10 +287,14 @@ export class AuthService {
       }
 
       let email = userEmail || "";
-      if (!email && this.profileRepo) {
+      let name: string | undefined;
+      let qrCode: string | null = null;
+      if (this.profileRepo) {
         try {
           const profile = await this.profileRepo.findByUserId(userId);
-          if (profile?.email) email = profile.email;
+          if (profile?.email && !email) email = profile.email;
+          if (profile?.fullName) name = profile.fullName;
+          if (profile?.cklId) qrCode = profile.cklId;
         } catch (profileError) {
           console.error(`Error fetching profile for user ${userId}:`, profileError);
         }
@@ -291,6 +304,13 @@ export class AuthService {
         userId,
         email: email || null,
         role: "member",
+        user: {
+          id: userId,
+          email: email || null,
+          ...(name ? { name } : {}),
+          role: "member",
+          qrCode,
+        },
       };
     } catch (error) {
       console.error(`Error in getMe for user ${userId}:`, error);

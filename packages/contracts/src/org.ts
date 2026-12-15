@@ -165,6 +165,7 @@ export const OrgMemberItemSchema = z.object({
   role: z.string(),
   department: z.string().nullable().optional(),
   avatarUrl: z.string().nullable().optional(),
+  cklId: z.string().nullable().optional(),
   createdAt: z.string(),
 });
 export type OrgMemberItem = z.infer<typeof OrgMemberItemSchema>;

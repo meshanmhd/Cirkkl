@@ -107,6 +107,7 @@ export const MeOutputSchema = z.object({
       email: z.string().nullable().optional(),
       name: z.string().optional(),
       role: UserRoleSchema,
+      qrCode: z.string().nullable().optional(),
     })
     .optional(),
 });

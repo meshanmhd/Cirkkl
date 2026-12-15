@@ -21,7 +21,8 @@ export function createEventsRoutes(eventService: EventService) {
 
   router.get("/:idOrSlug", async (c) => {
     const idOrSlug = c.req.param("idOrSlug")!;
-    const result = await eventService.getEvent(idOrSlug);
+    const caller = c.get("caller");
+    const result = await eventService.getEvent(idOrSlug, caller);
     return c.json(result, 200);
   });
 

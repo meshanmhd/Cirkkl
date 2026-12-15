@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   EventRepo,
+  MemberRepo,
   NotificationRepo,
   RegistrationRepo,
   TeamRepo,
@@ -8,7 +9,8 @@ import {
   TransactionRunner,
 } from "../ports/repositories";
 import { CallerContext } from "./auth.service";
-import { badRequest, conflict, notFound, unauthorized } from "../errors";
+import { assertPrivateEventAccess } from "./event-access";
+import { badRequest, conflict, forbidden, notFound, unauthorized } from "../errors";
 
 export class RegistrationService {
   constructor(
@@ -17,7 +19,8 @@ export class RegistrationService {
     private readonly ticketRepo: TicketRepo,
     private readonly teamRepo: TeamRepo,
     private readonly notificationRepo: NotificationRepo,
-    private readonly transactionRunner: TransactionRunner
+    private readonly transactionRunner: TransactionRunner,
+    private readonly memberRepo?: MemberRepo
   ) {}
 
   async registerForEvent(input: any, caller: CallerContext): Promise<{
@@ -33,6 +36,8 @@ export class RegistrationService {
       if (!event) {
         throw notFound("Event not found");
       }
+
+      await assertPrivateEventAccess(event, caller, this.memberRepo);
 
       if (event.registrationDeadline && new Date() > event.registrationDeadline) {
         throw badRequest("Registration for this event is closed");
@@ -172,6 +177,12 @@ export class RegistrationService {
         throw notFound("Team not found");
       }
 
+      const event = await uow.eventRepo.findById(eventId);
+      if (!event) {
+        throw notFound("Event not found");
+      }
+      await assertPrivateEventAccess(event, caller, this.memberRepo);
+
       const leaderReg = await uow.registrationRepo.findByUserAndEvent(team.leaderId, eventId);
       if (!leaderReg || (leaderReg.status !== "approved" && leaderReg.status !== "pending")) {
         throw badRequest("Team leader does not have an active registration");
@@ -248,9 +259,24 @@ export class RegistrationService {
     cklId: string,
     caller: CallerContext
   ): Promise<{ id: string; displayName: string }> {
+    const event = await this.eventRepo.findById(eventId);
+    if (!event) {
+      throw notFound("Event not found");
+    }
+    await assertPrivateEventAccess(event, caller, this.memberRepo);
+
     const result = await this.registrationRepo.lookupTeammate(eventId, cklId);
     if (!result) {
       throw notFound("No user found with this CKL ID");
+    }
+
+    if (event.visibility === "private" && result.id !== event.organisationId) {
+      const mateMembership = this.memberRepo
+        ? await this.memberRepo.findByOrgAndUser(event.organisationId, result.id)
+        : null;
+      if (!mateMembership) {
+        throw forbidden("Only members of the hosting organisation can be invited to a private event");
+      }
     }
 
     if (result.id === caller.userId) {

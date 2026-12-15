@@ -37,6 +37,7 @@ import {
 } from "../../ports/repositories";
 import { timingSafeEqual } from "crypto";
 import { decryptOtp, verifyLegacyHmac } from "../../crypto";
+import { filterAndSortPublicEvents } from "../../services/event-dates";
 
 export class MemoryEventRepo implements EventRepo {
   events: Map<string, Event> = new Map();
@@ -76,14 +77,9 @@ export class MemoryEventRepo implements EventRepo {
     cursor?: string;
     limit?: number;
   }): Promise<{ items: Event[]; nextCursor: string | null }> {
-    let list = Array.from(this.events.values()).filter((e) => e.status === "published");
-    const now = new Date();
-
-    if (filters.timeFilter === "upcoming") {
-      list = list.filter((e) => e.startDate >= now);
-    } else if (filters.timeFilter === "past") {
-      list = list.filter((e) => e.startDate < now);
-    }
+    let list = Array.from(this.events.values()).filter(
+      (e) => e.status === "published" && (!e.visibility || e.visibility === "public")
+    );
 
     if (filters.search) {
       const q = filters.search.toLowerCase();
@@ -92,20 +88,7 @@ export class MemoryEventRepo implements EventRepo {
       );
     }
 
-    list.sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
-
-    if (filters.cursor) {
-      const idx = list.findIndex((e) => e.id === filters.cursor);
-      if (idx !== -1) {
-        list = list.slice(idx + 1);
-      }
-    }
-
-    const limit = filters.limit ?? 20;
-    const items = list.slice(0, limit);
-    const nextCursor = list.length > limit ? items[items.length - 1].id : null;
-
-    return { items, nextCursor };
+    return filterAndSortPublicEvents(list, filters);
   }
 
   async findMany(
@@ -553,7 +536,7 @@ export class MemoryMemberRepo implements MemberRepo {
 
   async findByOrgAndUser(orgId: string, userId: string): Promise<Member | null> {
     for (const m of this.members.values()) {
-      if (m.organisationId === orgId && m.userId === userId) return m;
+      if (m.organisationId === orgId && (m.userId === userId || m.id === userId)) return m;
     }
     return null;
   }

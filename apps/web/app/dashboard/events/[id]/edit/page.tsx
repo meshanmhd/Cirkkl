@@ -418,18 +418,26 @@ export default function EditEventPage() {
         if (data.hosts) setHosts(data.hosts.map(h => typeof h === "string" ? h : h.id));
         if (data.ticketTypes) {
           setTickets(data.ticketTypes.map((t: any) => ({
-            id: t.id,
+            id: t.id || Date.now().toString(),
             name: t.name || "",
             price: t.price?.toString() || "0",
-            quantity: t.quantity ? t.quantity.toString() : "",
-            unlimited: t.quantity === null || t.unlimited,
+            quantity: t.quantity !== null && t.quantity !== undefined ? t.quantity.toString() : "",
+            unlimited: t.quantity === null || t.quantity === undefined || Boolean(t.unlimited),
           })));
         }
-        if (data.customFields) setCustomFields(data.customFields as any);
+        if (data.customFields) {
+          setCustomFields(data.customFields.map((f: any) => ({
+            id: f.id || crypto.randomUUID(),
+            label: f.label || "",
+            type: f.type || "text",
+            required: Boolean(f.required),
+            options: f.options || "",
+          })));
+        }
         if (data.speakers) {
           setSpeakers(data.speakers.map((s: any) => ({
-            id: s.id,
-            name: s.name,
+            id: s.id || crypto.randomUUID(),
+            name: s.name || "",
             subtext: s.subtext || "",
             imageFile: null,
             imageUrl: s.imageUrl || "",
@@ -447,19 +455,32 @@ export default function EditEventPage() {
     if (isDraft) setSavingDraft(true); else setLoading(true);
     setError("");
     try {
+      if (!form.title.trim()) throw new Error("Event Title is required.");
+      if (!form.description.trim()) throw new Error("Description is required.");
+      if (!form.startDate) throw new Error("Start Date is required.");
+      if ((form.locationType === "physical" || form.locationType === "hybrid") && !form.venue.trim()) {
+        throw new Error("Venue Name is required.");
+      }
       if (!banner.file && !banner.preview) throw new Error("A Banner image is required.");
       if (!poster.file && !poster.preview) throw new Error("A Poster image is required.");
 
-      let bannerKey: string | undefined = undefined;
-      if (banner.file) {
-        bannerKey = await uploadImageKey(banner.file);
-      }
-      let posterKey: string | undefined = undefined;
-      if (poster.file) {
-        posterKey = await uploadImageKey(poster.file);
-      }
+      const validFields = customFields
+        .filter(f => f.label.trim())
+        .map(f => ({
+          id: f.id || crypto.randomUUID(),
+          label: f.label.trim(),
+          type: f.type || "text",
+          required: Boolean(f.required),
+          options: f.options?.trim() ? f.options.trim() : undefined,
+        }));
 
-      const validFields = customFields.filter(f => f.label.trim());
+      if (form.isTeamEvent === "true") {
+        const minSize = Math.max(1, parseInt(form.teamMinSize, 10) || 1);
+        const maxSize = Math.max(1, parseInt(form.teamMaxSize, 10) || 1);
+        if (maxSize < minSize) {
+          throw new Error("Max Team Size must be greater than or equal to Min Team Size.");
+        }
+      }
 
       if (form.price === "paid" && tickets.filter(t => t.name.trim()).length === 0) {
         throw new Error("You must add at least one ticket type for a paid event.");
@@ -482,7 +503,7 @@ export default function EditEventPage() {
 
       if (form.startDate && form.registrationDeadline) {
         const effectiveEndDate = form.endDate || form.startDate;
-        const effectiveEndTime = form.endDate ? (form.endTime || "23:59") : (form.endTime || form.startTime || "23:59");
+        const effectiveEndTime = form.endTime || "23:59";
         const eventStartDateTimeStr = `${form.startDate}T${form.startTime ? (form.startTime.length === 5 ? `${form.startTime}:00` : form.startTime) : "00:00:00"}`;
         const eventEndDateTimeStr = `${effectiveEndDate}T${effectiveEndTime.length === 5 ? `${effectiveEndTime}:00` : effectiveEndTime}`;
         const regEndDateTimeStr = `${form.registrationDeadline}T${form.registrationEndTime ? (form.registrationEndTime.length === 5 ? `${form.registrationEndTime}:00` : form.registrationEndTime) : "23:59:59"}`;
@@ -498,30 +519,48 @@ export default function EditEventPage() {
         }
       }
 
-      const uploadedSpeakers = await Promise.all(speakers.map(async (s) => {
-        if (s.imageFile) {
-          const key = await uploadImageKey(s.imageFile);
-          return { id: s.id, name: s.name, subtext: s.subtext || undefined, imageUrl: key };
-        }
-        return { id: s.id, name: s.name, subtext: s.subtext || undefined, imageUrl: s.imageUrl || undefined };
-      }));
+      let bannerKey: string | undefined = undefined;
+      if (banner.file) {
+        bannerKey = await uploadImageKey(banner.file);
+      }
+      let posterKey: string | undefined = undefined;
+      if (poster.file) {
+        posterKey = await uploadImageKey(poster.file);
+      }
+
+      const uploadedSpeakers = await Promise.all(
+        speakers
+          .filter(s => s.name.trim())
+          .map(async (s) => {
+            if (s.imageFile) {
+              const key = await uploadImageKey(s.imageFile);
+              return { id: s.id || crypto.randomUUID(), name: s.name.trim(), subtext: s.subtext?.trim() || undefined, imageUrl: key };
+            }
+            return { id: s.id || crypto.randomUUID(), name: s.name.trim(), subtext: s.subtext?.trim() || undefined, imageUrl: s.imageUrl || undefined };
+          })
+      );
 
       const isUUID = (str?: string) => !!str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
-      const formattedTickets = form.price === "paid" ? tickets.filter(t => t.name.trim()).map(t => ({
-        id: isUUID(t.id) ? t.id : undefined,
-        name: t.name,
-        price: parseFloat(t.price) || 0,
-        quantity: t.unlimited ? null : (parseInt(t.quantity) || null),
-        unlimited: t.unlimited,
-      })) : [];
+      const formattedTickets = form.price === "paid" ? tickets.filter(t => t.name.trim()).map(t => {
+        const parsedQty = t.quantity !== "" ? parseInt(t.quantity, 10) : NaN;
+        return {
+          id: isUUID(t.id) ? t.id : undefined,
+          name: t.name.trim(),
+          price: Math.max(0, parseFloat(t.price) || 0),
+          quantity: t.unlimited ? null : (!isNaN(parsedQty) && parsedQty >= 0 ? parsedQty : null),
+          unlimited: t.unlimited,
+        };
+      }) : [];
+
+      const parsedCapacity = form.capacity !== "" ? parseInt(form.capacity, 10) : NaN;
 
       await api.events.update(eventId, {
-        title: form.title,
-        tagline: form.tagline ? form.tagline : null,
-        description: form.description,
-        category: form.category,
+        title: form.title.trim(),
+        tagline: form.tagline.trim() ? form.tagline.trim() : null,
+        description: form.description.trim(),
+        category: form.category || "General",
         tags,
-        hosts,
+        hosts: [...new Set(hosts.filter(Boolean))],
         speakers: uploadedSpeakers,
         ...(bannerKey ? { imageKey: bannerKey } : {}),
         ...(posterKey ? { posterImageKey: posterKey } : {}),
@@ -529,25 +568,25 @@ export default function EditEventPage() {
         time: form.startTime ? form.startTime : null,
         endDate: form.endDate ? form.endDate : null,
         endTime: form.endTime ? form.endTime : null,
-        venue: form.venue ? form.venue : null,
-        locationLink: form.locationLink ? form.locationLink : null,
-        city: form.city ? form.city : null,
+        venue: form.venue.trim() ? form.venue.trim() : null,
+        locationLink: form.locationLink.trim() ? form.locationLink.trim() : null,
+        city: form.city.trim() ? form.city.trim() : null,
         locationType: form.locationType as any,
-        meetingLink: form.meetingLink ? form.meetingLink : null,
+        meetingLink: form.meetingLink.trim() ? form.meetingLink.trim() : null,
         platform: form.platform ? form.platform : null,
         price: form.price as any,
-        capacity: isUnlimitedCapacity ? null : (parseInt(form.capacity) || null),
+        capacity: isUnlimitedCapacity ? null : (!isNaN(parsedCapacity) && parsedCapacity > 0 ? parsedCapacity : null),
         approvalRequired: form.price === "paid" ? true : form.approvalRequired === "true",
         registrationDeadline: form.registrationDeadline ? form.registrationDeadline : null,
         registrationEndTime: form.registrationEndTime ? form.registrationEndTime : null,
-        cancellationPolicy: form.cancellationPolicy ? form.cancellationPolicy : null,
-        refundPolicy: form.refundPolicy ? form.refundPolicy : null,
-        photographyPolicy: form.photographyPolicy ? form.photographyPolicy : null,
+        cancellationPolicy: form.cancellationPolicy.trim() ? form.cancellationPolicy.trim() : null,
+        refundPolicy: form.refundPolicy.trim() ? form.refundPolicy.trim() : null,
+        photographyPolicy: form.photographyPolicy.trim() ? form.photographyPolicy.trim() : null,
         visibility: form.visibility as any,
         customFields: validFields as any,
         isTeamEvent: form.isTeamEvent === "true",
-        teamMinSize: parseInt(form.teamMinSize) || 1,
-        teamMaxSize: parseInt(form.teamMaxSize) || 1,
+        teamMinSize: Math.max(1, parseInt(form.teamMinSize, 10) || 1),
+        teamMaxSize: Math.max(1, parseInt(form.teamMaxSize, 10) || 1),
         tickets: formattedTickets,
         isDraft,
       });

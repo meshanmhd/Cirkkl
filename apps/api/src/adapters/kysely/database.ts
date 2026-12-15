@@ -6,6 +6,7 @@ export interface UsersTable {
   email: string;
   role: string;
   full_name: string | null;
+  qr_code?: string | null;
   ckl_id: string | null;
   created_at: Generated<Date>;
 }

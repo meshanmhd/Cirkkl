@@ -30,7 +30,7 @@ export class KyselyMemberRepo implements MemberRepo {
       .selectFrom("members")
       .selectAll()
       .where("org_id", "=", orgId)
-      .where("user_id", "=", userId)
+      .where((eb) => eb.or([eb("user_id", "=", userId), eb("id", "=", userId)]))
       .executeTakeFirst();
     return row ? this.mapRow(row) : null;
   }

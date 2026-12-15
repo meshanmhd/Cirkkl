@@ -173,6 +173,14 @@ export function getErrorMessage(err: unknown, fallback: string = "An error occur
         return err.message || fallback;
     }
   }
+  if (err instanceof z.ZodError) {
+    const firstIssue = err.issues[0];
+    if (firstIssue) {
+      const path = firstIssue.path.join(".");
+      return path ? `${path}: ${firstIssue.message}` : firstIssue.message;
+    }
+    return fallback;
+  }
   if (err instanceof Error) {
     return err.message;
   }

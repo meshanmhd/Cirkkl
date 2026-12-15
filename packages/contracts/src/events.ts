@@ -16,8 +16,8 @@ export type LocationType = z.infer<typeof LocationTypeSchema>;
 export const SpeakerSchema = z.object({
   id: z.string(),
   name: z.string(),
-  subtext: z.string().optional(),
-  imageUrl: z.string().optional(),
+  subtext: z.string().nullable().optional(),
+  imageUrl: z.string().nullable().optional(),
 });
 export type Speaker = z.infer<typeof SpeakerSchema>;
 
@@ -26,12 +26,14 @@ export const CustomFieldSchema = z.object({
   label: z.string(),
   type: z.string(),
   required: z.boolean(),
-  options: z.string().optional(),
+  options: z.string().nullable().optional(),
 });
 export type CustomField = z.infer<typeof CustomFieldSchema>;
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const TicketTypeSchema = z.object({
-  id: z.string().uuid().optional(),
+  id: z.string().regex(UUID_REGEX, "Invalid ticket ID").nullable().optional(),
   name: z.string().min(1),
   price: z.number().min(0),
   quantity: z.number().int().min(0).nullable().optional(),

@@ -30,6 +30,7 @@ interface EventRegistration {
 interface MenuUser {
   id: string;
   email?: string | null;
+  qrCode?: string | null;
   user_metadata?: {
     full_name?: string;
     [key: string]: unknown;
@@ -41,6 +42,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
   const [user, setUser] = useState<MenuUser | null>(initialUser);
   const [role, setRole] = useState<string>(initialRole);
   const [qrCode, setQrCode] = useState<string | null>(initialQrCode);
+  const [qrLoading, setQrLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   
   const [qrOpen, setQrOpen] = useState(false);
@@ -55,13 +57,17 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
   const router = useRouter();
 
   const fetchRole = async () => {
+    setQrLoading(true);
     try {
       const { profile } = await api.profile.get();
       if (profile) {
         setRole(profile.role);
-        setQrCode(profile.cklId || null);
+        setQrCode(profile.cklId?.trim() || null);
       }
-    } catch {
+    } catch (err) {
+      console.error("[ProfileMenu] Failed to load profile QR:", err);
+    } finally {
+      setQrLoading(false);
     }
   };
 
@@ -90,6 +96,9 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
     if (authUser && !authLoading) {
       setUser(authUser);
       if (authRole) setRole(authRole);
+      if (authUser.qrCode) {
+        setQrCode((prev) => prev || authUser.qrCode?.trim() || null);
+      }
       
       const isOrg = authRole === "organisation" || authRole === "organiser";
       const tasks = isOrg
@@ -217,7 +226,12 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                   <>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]"
-                      onClick={() => setQrOpen(true)}
+                      onClick={() => {
+                        setQrOpen(true);
+                        if (!qrCode) {
+                          void fetchRole();
+                        }
+                      }}
                     >
                       My QR
                     </DropdownMenuItem>
@@ -344,6 +358,10 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                     <p className="text-xl font-mono font-bold text-[#111111] tracking-[0.15em]">{qrCode.toUpperCase()}</p>
                   </div>
                 </div>
+              </div>
+            ) : qrLoading ? (
+              <div className="w-[200px] h-[200px] bg-[#F5F5F7] rounded-2xl flex items-center justify-center border border-[#E5E5EA] mt-12 animate-pulse">
+                <p className="text-sm text-[#6E6E73] font-medium px-4 text-center">Loading QR pass…</p>
               </div>
             ) : (
               <div className="w-[200px] h-[200px] bg-[#F5F5F7] rounded-2xl flex items-center justify-center border-2 border-dashed border-[#E5E5EA] mt-12">

@@ -401,7 +401,7 @@ export default function NewEventPage() {
 
       if (form.startDate && form.registrationDeadline) {
         const effectiveEndDate = form.endDate || form.startDate;
-        const effectiveEndTime = form.endDate ? (form.endTime || "23:59") : (form.endTime || form.startTime || "23:59");
+        const effectiveEndTime = form.endTime || "23:59";
         const eventStartDateTimeStr = `${form.startDate}T${form.startTime ? (form.startTime.length === 5 ? `${form.startTime}:00` : form.startTime) : "00:00:00"}`;
         const eventEndDateTimeStr = `${effectiveEndDate}T${effectiveEndTime.length === 5 ? `${effectiveEndTime}:00` : effectiveEndTime}`;
         const regEndDateTimeStr = `${form.registrationDeadline}T${form.registrationEndTime ? (form.registrationEndTime.length === 5 ? `${form.registrationEndTime}:00` : form.registrationEndTime) : "23:59:59"}`;

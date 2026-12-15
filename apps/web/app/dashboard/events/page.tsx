@@ -24,7 +24,7 @@ export default async function EventsDashboardPage() {
       date: e.date,
       category: e.category,
       status: e.status,
-      visibility: "public",
+      visibility: e.visibility,
       price: e.price,
     }));
   } catch (error) {

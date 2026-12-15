@@ -68,11 +68,54 @@ export class KyselyRegistrationRepo implements RegistrationRepo {
     eventId: string,
     cklId: string
   ): Promise<{ id: string; displayName: string; isRegistered: boolean; isInTeam: boolean } | null> {
-    const user = await (this.db as any)
-      .selectFrom("profiles")
-      .select(["id", "full_name"])
-      .where("id", "=", cklId)
-      .executeTakeFirst();
+    const trimmed = cklId.trim();
+    if (!trimmed) return null;
+    const upper = trimmed.toUpperCase();
+    const digits = upper.startsWith("CKL-") ? upper.slice(4) : upper;
+    const candidates = [...new Set([trimmed, upper, digits, `CKL-${digits}`])];
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+
+    let user: { id: string; full_name?: string | null } | undefined;
+
+    try {
+      user = await (this.db as any)
+        .selectFrom("users")
+        .select(["id", "full_name"])
+        .where((eb: any) =>
+          eb.or([
+            eb("qr_code", "in", candidates),
+            eb("qr_code", "ilike", `%-${digits}`),
+          ])
+        )
+        .executeTakeFirst();
+    } catch {
+    }
+
+    if (!user) {
+      try {
+        user = await (this.db as any)
+          .selectFrom("profiles")
+          .select(["id", "full_name"])
+          .where((eb: any) =>
+            isUuid
+              ? eb.or([eb("ckl_id", "in", candidates), eb("id", "=", trimmed)])
+              : eb("ckl_id", "in", candidates)
+          )
+          .executeTakeFirst();
+      } catch {
+      }
+    }
+
+    if (!user) {
+      try {
+        user = await (this.db as any)
+          .selectFrom("users")
+          .select(["id", "full_name"])
+          .where("ckl_id", "in", candidates)
+          .executeTakeFirst();
+      } catch {
+      }
+    }
 
     if (!user) {
       return null;

@@ -1,7 +1,17 @@
+import { createHash, randomInt } from "node:crypto";
 import { ProfileRepo } from "../ports/repositories";
 import { StorageProvider } from "../ports/storage.provider";
 import { CallerContext } from "./auth.service";
-import { badRequest, notFound } from "../errors";
+import { badRequest } from "../errors";
+
+export function generateCklId(): string {
+  return `CKL-${randomInt(100000, 1000000)}`;
+}
+
+function deterministicCklId(userId: string): string {
+  const num = createHash("sha256").update(userId).digest().readUInt32BE(0);
+  return `CKL-${100000 + (num % 900000)}`;
+}
 
 export class ProfileService {
   constructor(
@@ -9,19 +19,40 @@ export class ProfileService {
     private readonly storageProvider: StorageProvider
   ) {}
 
+  private async generateUniqueCklId(): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = generateCklId();
+      const existing = await this.profileRepo.findByCklId(candidate);
+      if (!existing) return candidate;
+    }
+    return generateCklId();
+  }
+
   async getProfile(caller: CallerContext): Promise<any> {
-    const profile = await this.profileRepo.findByUserId(caller.userId);
+    let profile = await this.profileRepo.findByUserId(caller.userId);
     if (!profile) {
-      throw notFound("Profile not found");
+      const cklId = await this.generateUniqueCklId();
+      profile = await this.profileRepo.create({
+        userId: caller.userId,
+        email: caller.email || "",
+        cklId,
+        isProfileCompleted: false,
+      });
+    } else if (!profile.cklId) {
+      const cklId = await this.generateUniqueCklId();
+      profile = await this.profileRepo.update(caller.userId, {
+        cklId,
+        email: profile.email || caller.email || "",
+      });
     }
 
     return {
       profile: {
         id: profile.userId,
-        email: profile.email,
+        email: profile.email || caller.email || "",
         role: caller.role,
         fullName: profile.fullName,
-        cklId: profile.cklId,
+        cklId: profile.cklId || deterministicCklId(caller.userId),
         college: profile.college,
         branch: profile.branch,
         academicYear: profile.academicYear,
@@ -39,7 +70,17 @@ export class ProfileService {
   }
 
   async updateProfile(input: any, caller: CallerContext): Promise<any> {
-    const existing = await this.profileRepo.findByUserId(caller.userId);
+    let existing = await this.profileRepo.findByUserId(caller.userId);
+    if (!existing) {
+      const cklId = await this.generateUniqueCklId();
+      existing = await this.profileRepo.create({
+        userId: caller.userId,
+        email: caller.email || "",
+        cklId,
+        isProfileCompleted: false,
+      });
+    }
+
     const fullName = input.fullName !== undefined ? input.fullName : existing?.fullName;
     const college = input.college !== undefined ? input.college : existing?.college;
     const branch = input.branch !== undefined ? input.branch : existing?.branch;
@@ -56,7 +97,11 @@ export class ProfileService {
       gender
     );
 
+    const cklIdToSave = existing.cklId || (await this.generateUniqueCklId());
+
     const updated = await this.profileRepo.update(caller.userId, {
+      email: existing.email || caller.email || "",
+      cklId: cklIdToSave,
       fullName: input.fullName,
       college: input.college,
       branch: input.branch,
@@ -72,10 +117,10 @@ export class ProfileService {
     return {
       profile: {
         id: updated.userId,
-        email: updated.email,
+        email: updated.email || caller.email || "",
         role: caller.role,
         fullName: updated.fullName,
-        cklId: updated.cklId,
+        cklId: updated.cklId || cklIdToSave,
         college: updated.college,
         branch: updated.branch,
         academicYear: updated.academicYear,
