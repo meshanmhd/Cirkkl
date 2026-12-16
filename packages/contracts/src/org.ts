@@ -643,3 +643,47 @@ export const declineOrgInviteOperation: Operation<
   output: DeclineOrgInviteOutputSchema,
   errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
 };
+
+export const PublicCommunityItemSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  logoUrl: z.string().nullable().optional(),
+  bannerUrl: z.string().nullable().optional(),
+  tagline: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  category: z.string().nullable().optional(),
+  location: z.string().nullable().optional(),
+  memberCount: z.number().int().min(0),
+  eventCount: z.number().int().min(0),
+  cklVerified: z.boolean().default(false),
+  createdAt: z.string(),
+});
+export type PublicCommunityItem = z.infer<typeof PublicCommunityItemSchema>;
+
+export const ListCommunitiesInputSchema = PaginationQuerySchema.extend({
+  search: z.string().optional(),
+  category: z.string().optional(),
+  verifiedFilter: z.enum(["all", "verified", "independent"]).default("all"),
+  sort: z.enum(["popular", "recent", "alphabetical"]).default("popular"),
+  limit: z.coerce.number().int().min(1).max(100).default(24),
+});
+export type ListCommunitiesInput = z.infer<typeof ListCommunitiesInputSchema>;
+
+export const ListCommunitiesOutputSchema = z.object({
+  items: z.array(PublicCommunityItemSchema),
+  meta: PaginationMetaSchema,
+});
+export type ListCommunitiesOutput = z.infer<typeof ListCommunitiesOutputSchema>;
+
+export const listCommunitiesOperation: Operation<
+  typeof ListCommunitiesInputSchema,
+  typeof ListCommunitiesOutputSchema
+> = {
+  name: "communities.list",
+  method: "GET",
+  path: "/api/v1/communities",
+  auth: "public",
+  input: ListCommunitiesInputSchema,
+  output: ListCommunitiesOutputSchema,
+  errorCodes: ["BAD_REQUEST", "INTERNAL_SERVER_ERROR"],
+};

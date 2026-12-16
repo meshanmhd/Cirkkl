@@ -2424,5 +2424,66 @@ describe("API Service Layer Tests", () => {
       expect(betaAfter?.isRead).toBe(false);
     });
   });
+
+  describe("public communities", () => {
+    it("lists approved organisations publicly with search, category, and sort filters", async () => {
+      const { app, ports } = container;
+
+      await ports.orgRepo.create({
+        ownerId: "66666666-6666-4666-8666-666666666601",
+        name: "Robotics Society",
+        email: "robotics@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+        cklVerified: true,
+        category: "Tech",
+        tagline: "Build autonomous bots",
+      });
+      await ports.orgRepo.create({
+        ownerId: "66666666-6666-4666-8666-666666666602",
+        name: "Drama Club",
+        email: "drama@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+        cklVerified: false,
+        category: "Cultural",
+        tagline: "Stage and theatre arts",
+      });
+      await ports.orgRepo.create({
+        ownerId: "66666666-6666-4666-8666-666666666603",
+        name: "Pending Club",
+        email: "pending@campus.edu",
+        status: "pending",
+        isOtpVerified: false,
+        category: "Tech",
+      });
+
+      const allRes = await app.request("/api/v1/communities?sort=alphabetical");
+      expect(allRes.status).toBe(200);
+      const allJson = await allRes.json();
+      expect(allJson.items.some((c: any) => c.name === "Pending Club")).toBe(false);
+      expect(allJson.items.some((c: any) => c.name === "Robotics Society" && c.cklVerified === true)).toBe(true);
+
+      const techRes = await app.request("/api/v1/communities?category=Tech&search=bots");
+      expect(techRes.status).toBe(200);
+      const techJson = await techRes.json();
+      expect(techJson.items).toHaveLength(1);
+      expect(techJson.items[0].name).toBe("Robotics Society");
+
+      const verifiedRes = await app.request("/api/v1/communities?verifiedFilter=verified");
+      expect(verifiedRes.status).toBe(200);
+      const verifiedJson = await verifiedRes.json();
+      expect(verifiedJson.items.every((c: any) => c.cklVerified === true)).toBe(true);
+      expect(verifiedJson.items.some((c: any) => c.name === "Robotics Society")).toBe(true);
+      expect(verifiedJson.items.some((c: any) => c.name === "Drama Club")).toBe(false);
+
+      const independentRes = await app.request("/api/v1/communities?verifiedFilter=independent");
+      expect(independentRes.status).toBe(200);
+      const independentJson = await independentRes.json();
+      expect(independentJson.items.every((c: any) => c.cklVerified === false)).toBe(true);
+      expect(independentJson.items.some((c: any) => c.name === "Drama Club")).toBe(true);
+      expect(independentJson.items.some((c: any) => c.name === "Robotics Society")).toBe(false);
+    });
+  });
 });
 

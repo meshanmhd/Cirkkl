@@ -957,4 +957,53 @@ export class OrgService {
       attendedAt: now.toISOString(),
     };
   }
+
+  async listPublicCommunities(input: {
+    search?: string;
+    category?: string;
+    verifiedFilter?: "all" | "verified" | "independent";
+    sort?: "popular" | "recent" | "alphabetical";
+    page?: number;
+    limit?: number;
+  }): Promise<any> {
+    if (!this.orgRepo?.findPublicCommunities) {
+      return {
+        items: [],
+        meta: {
+          total: 0,
+          page: input.page ?? 1,
+          limit: input.limit ?? 24,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+    }
+
+    const res = await this.orgRepo.findPublicCommunities(input);
+    return {
+      items: res.items.map((org) => ({
+        id: org.id,
+        name: org.name,
+        logoUrl: org.logoUrl ?? null,
+        bannerUrl: org.bannerUrl ?? null,
+        tagline: org.tagline ?? null,
+        description: org.description ?? null,
+        category: org.category ?? null,
+        location: org.location ?? null,
+        memberCount: org.memberCount,
+        eventCount: org.eventCount,
+        cklVerified: Boolean(org.cklVerified),
+        createdAt: org.createdAt.toISOString(),
+      })),
+      meta: {
+        total: res.total,
+        page: res.page,
+        limit: res.limit,
+        totalPages: res.totalPages,
+        hasNextPage: res.hasNextPage,
+        hasPreviousPage: res.hasPreviousPage,
+      },
+    };
+  }
 }

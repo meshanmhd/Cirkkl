@@ -17,6 +17,7 @@ export interface Organisation {
   email: string;
   status: OrgStatus;
   isOtpVerified: boolean;
+  cklVerified?: boolean;
   otp?: string | null;
   otpExpiresAt?: Date | null;
   otpFailedAttempts?: number;

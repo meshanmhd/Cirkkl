@@ -8,7 +8,7 @@ import { ProfileMenu } from "@/components/layout/ProfileMenu";
 const NAV_LINKS = [
   { label: "Home", href: "/" },
   { label: "Events", href: "/events" },
-  { label: "Clubs", href: "#clubs" },
+  { label: "Community", href: "/community" },
   { label: "About", href: "/about" },
 ];
 

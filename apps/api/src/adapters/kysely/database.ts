@@ -19,6 +19,7 @@ export interface OrganisationsTable {
   email: string;
   is_approved: boolean;
   is_otp_verified: boolean;
+  ckl_verified?: boolean;
   org_otp: string | null;
   otp_expires_at: Date | null;
   otp_failed_attempts: number;
