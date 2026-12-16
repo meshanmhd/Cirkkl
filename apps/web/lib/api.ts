@@ -34,6 +34,8 @@ import {
   GetForOrgOutputSchema,
   GetMineRegistrationOutput,
   GetMineRegistrationOutputSchema,
+  GetOrgAboutOutput,
+  GetOrgAboutOutputSchema,
   GetOrgEventRegistrationsOutput,
   GetOrgEventRegistrationsOutputSchema,
   GetProfileOutput,
@@ -69,6 +71,7 @@ import {
   MyTicketsOutput,
   MyTicketsOutputSchema,
   NotificationItem,
+  OrgAbout,
   OrgEventRegistrationItem,
   OrgMemberItem,
   RefreshOutput,
@@ -102,6 +105,9 @@ import {
   UpdateEventStatusOutputSchema,
   UpdateMemberRoleOutput,
   UpdateMemberRoleOutputSchema,
+  UpdateOrgAboutInput,
+  UpdateOrgAboutOutput,
+  UpdateOrgAboutOutputSchema,
   UpdateProfileInput,
   UpdateProfileOutput,
   UpdateProfileOutputSchema,
@@ -112,6 +118,7 @@ import { ACCESS_TOKEN_COOKIE } from "@/lib/auth/cookies";
 
 export type {
   NotificationItem,
+  OrgAbout,
   OrgEventRegistrationItem,
   OrgMemberItem,
   EventRoleMember,
@@ -771,6 +778,19 @@ export const api = {
           body: JSON.stringify({ registrationId }),
         },
         ConfirmAttendanceOutputSchema
+      );
+    },
+    getAbout: async (): Promise<GetOrgAboutOutput> => {
+      return request<GetOrgAboutOutput>("/api/v1/org/about", { method: "GET" }, GetOrgAboutOutputSchema);
+    },
+    updateAbout: async (body: UpdateOrgAboutInput): Promise<UpdateOrgAboutOutput> => {
+      return request<UpdateOrgAboutOutput>(
+        "/api/v1/org/about",
+        {
+          method: "PUT",
+          body: JSON.stringify(body),
+        },
+        UpdateOrgAboutOutputSchema
       );
     },
   },

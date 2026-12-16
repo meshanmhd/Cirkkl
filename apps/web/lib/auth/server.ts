@@ -6,6 +6,8 @@ export type UserRole = 'member' | 'organisation' | 'attendee' | 'organiser'
 export interface OrganisationRecord {
   id: string
   name?: string
+  logo_url?: string | null
+  banner_url?: string | null
   org_email?: string
   is_approved: boolean
   is_otp_verified: boolean
@@ -48,6 +50,8 @@ export async function getAuthContext(): Promise<AuthContext> {
       ? {
           id: me.userId,
           name: me.org?.name || me.user?.name || '',
+          logo_url: me.org?.logoUrl ?? null,
+          banner_url: me.org?.bannerUrl ?? null,
           org_email: me.email || '',
           is_approved: me.org?.isApproved ?? false,
           is_otp_verified: me.org?.isOtpVerified ?? false,
@@ -62,13 +66,16 @@ export async function getAuthContext(): Promise<AuthContext> {
       orgName: orgRecord?.name
     })
 
+    const resolvedAvatar = me.user?.avatarUrl ?? me.org?.logoUrl ?? null
     return {
       userId: me.userId,
       user: {
         id: me.userId,
         role: me.role,
+        avatar_url: resolvedAvatar,
         user_metadata: {
           full_name: me.org?.name || me.user?.name || (isOrg ? 'Organisation' : undefined),
+          ...(resolvedAvatar ? { avatar_url: resolvedAvatar } : {}),
         },
         ...me.user,
         email: me.user?.email || me.email || '',

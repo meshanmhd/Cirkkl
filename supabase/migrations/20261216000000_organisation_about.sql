@@ -1,0 +1,16 @@
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS logo_url text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS banner_url text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS tagline text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS description text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS category text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS contact_email text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS phone text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS website text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS location text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS instagram_url text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS linkedin_url text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS facebook_url text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS youtube_url text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS github_url text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS mission text;
+ALTER TABLE organisations ADD COLUMN IF NOT EXISTS vision text;

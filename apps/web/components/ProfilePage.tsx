@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select as ShadcnSelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Calendar as CalendarUI } from "@/components/ui/calendar";
-import { api } from "@/lib/api";
+import { api, getErrorMessage } from "@/lib/api";
+import { IMAGE_PRESETS, uploadImageAsset } from "@/lib/image-upload";
 import { DotQRCode } from "@/components/ui/DotQRCode";
 import { CountryDropdown, StateDropdown } from "@/components/ui/country-dropdown";
 import { PhoneInput } from "@/components/ui/phone-input";
@@ -217,6 +218,7 @@ export function ProfilePage({ profile: initialProfile }: { profile: any }) {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
 
   function openProfileEdit() {
     setProfileDraft({
@@ -295,39 +297,29 @@ export function ProfilePage({ profile: initialProfile }: { profile: any }) {
 
   async function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setAvatarUploading(true);
+    setAvatarError("");
     try {
-      const uploadRes = await api.uploads.requestUpload({
+      const key = await uploadImageAsset({
         targetType: "profile_image",
-        fileName: file.name,
-        contentType: file.type || "image/jpeg",
-        sizeBytes: file.size,
+        file,
+        maxBytes: IMAGE_PRESETS.profileAvatar.maxBytes,
+        label: IMAGE_PRESETS.profileAvatar.label,
+        optimize: {
+          maxWidth: IMAGE_PRESETS.profileAvatar.maxWidth,
+          maxHeight: IMAGE_PRESETS.profileAvatar.maxHeight,
+          baseName: "avatar",
+        },
       });
 
-      const uploadHeaders: Record<string, string> = {
-        ...(uploadRes.headers || {}),
-      };
-      if (file.type) {
-        uploadHeaders["Content-Type"] = file.type;
-      }
-
-      const putRes = await fetch(uploadRes.uploadUrl, {
-        method: uploadRes.method || "PUT",
-        headers: uploadHeaders,
-        body: file,
-      });
-
-      if (!putRes.ok) {
-        throw new Error("Upload failed");
-      }
-
-      const res = await api.profile.updateAvatar(uploadRes.key);
+      const res = await api.profile.updateAvatar(key);
       if (res.avatarUrl) {
         setProfile((p: any) => ({ ...p, avatar_url: res.avatarUrl }));
       }
     } catch (err) {
-      console.error(err);
+      setAvatarError(getErrorMessage(err, "Failed to update profile picture."));
     } finally {
       setAvatarUploading(false);
     }

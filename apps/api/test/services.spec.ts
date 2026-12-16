@@ -2046,5 +2046,84 @@ describe("API Service Layer Tests", () => {
       expect((await removedViewerManagedRes.json()).items).toHaveLength(0);
     });
   });
+
+  describe("organisation about", () => {
+    it("gets and updates organisation about fields, validates image key prefixes, and restricts access to approved orgs", async () => {
+      const { app, ports } = container;
+
+      const orgOwnerId = "88888888-8888-4888-8888-888888888888";
+      const memberId = "99999999-9999-4999-8999-999999999999";
+
+      await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "TinkerHub Campus",
+        email: "tinkerhub@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "about-org-token") return { userId: orgOwnerId, email: "tinkerhub@campus.edu" };
+        if (token === "about-member-token") return { userId: memberId, email: "student@campus.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // Non-org user is forbidden
+      const forbiddenRes = await app.request("/api/v1/org/about", {
+        headers: { Authorization: "Bearer about-member-token" },
+      });
+      expect(forbiddenRes.status).toBe(403);
+
+      // Org fetches initial about
+      const getRes = await app.request("/api/v1/org/about", {
+        headers: { Authorization: "Bearer about-org-token" },
+      });
+      expect(getRes.status).toBe(200);
+      const initial = await getRes.json();
+      expect(initial.about.name).toBe("TinkerHub Campus");
+
+      // Rejects invalid storage key prefix
+      const badKeyRes = await app.request("/api/v1/org/about", {
+        method: "PUT",
+        headers: { Authorization: "Bearer about-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ logoKey: "orgs/other-org/logo.png" }),
+      });
+      expect(badKeyRes.status).toBe(400);
+
+      // Updates all about fields including media keys
+      const putRes = await app.request("/api/v1/org/about", {
+        method: "PUT",
+        headers: { Authorization: "Bearer about-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "TinkerHub CET",
+          category: "Tech",
+          tagline: "Peer-to-peer tech learning community",
+          description: "Hands-on workshops, hackathons, and study jams.",
+          logoKey: `orgs/${orgOwnerId}/logo.png`,
+          bannerKey: `orgs/${orgOwnerId}/banner.jpg`,
+          contactEmail: "hello@tinkerhub.org",
+          phone: "+91 9876543210",
+          website: "https://tinkerhub.org",
+          location: "CET Campus, Trivandrum",
+          instagramUrl: "https://instagram.com/tinkerhub",
+          linkedinUrl: "https://linkedin.com/company/tinkerhub",
+          facebookUrl: "https://facebook.com/tinkerhub",
+          youtubeUrl: "https://youtube.com/@tinkerhub",
+          githubUrl: "https://github.com/tinkerhub",
+          mission: "Empower students to learn by building.",
+          vision: "A thriving maker culture on every campus.",
+        }),
+      });
+      expect(putRes.status).toBe(200);
+      const updated = await putRes.json();
+      expect(updated.about.name).toBe("TinkerHub CET");
+      expect(updated.about.category).toBe("Tech");
+      expect(updated.about.logoUrl).toContain(`orgs/${orgOwnerId}/logo.png`);
+      expect(updated.about.bannerUrl).toContain(`orgs/${orgOwnerId}/banner.jpg`);
+      expect(updated.about.instagramUrl).toBe("https://instagram.com/tinkerhub");
+      expect(updated.about.mission).toBe("Empower students to learn by building.");
+    });
+  });
 });
 

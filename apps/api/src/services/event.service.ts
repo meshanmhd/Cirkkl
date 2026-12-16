@@ -1,5 +1,6 @@
 import { EventRepo, MemberRepo, OrganisationRepo, TicketRepo, TransactionRunner } from "../ports/repositories";
-import { Event, EventStatus, Ticket } from "../ports/domain";
+import { StorageProvider } from "../ports/storage.provider";
+import { Event, EventStatus, Organisation, Ticket } from "../ports/domain";
 import { CallerContext } from "./auth.service";
 import { assertEventManagementAccess, assertPrivateEventAccess } from "./event-access";
 import { buildLocalDateTime, parseDateStr, parseTimeStr } from "./event-dates";
@@ -11,8 +12,48 @@ export class EventService {
     private readonly ticketRepo: TicketRepo,
     private readonly transactionRunner: TransactionRunner,
     private readonly memberRepo?: MemberRepo,
-    private readonly orgRepo?: OrganisationRepo
+    private readonly orgRepo?: OrganisationRepo,
+    private readonly storageProvider?: StorageProvider
   ) {}
+
+  private async resolveMediaUrl(val?: string | null): Promise<string | null> {
+    if (!val || typeof val !== "string") return null;
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/") || trimmed.startsWith("data:")) {
+      return trimmed;
+    }
+    return this.storageProvider ? await this.storageProvider.getPublicUrl(trimmed) : trimmed;
+  }
+
+  private async resolveSpeakers(speakers: any[] | undefined | null): Promise<any[]> {
+    if (!Array.isArray(speakers)) return [];
+    return Promise.all(
+      speakers.map(async (s) => ({
+        ...s,
+        imageUrl: s?.imageUrl ? await this.resolveMediaUrl(s.imageUrl) : undefined,
+      }))
+    );
+  }
+
+  private async resolveOrgBranding(
+    organisationId: string,
+    cache?: Map<string, Organisation | null>
+  ): Promise<{ name?: string; logoUrl: string | null; bannerUrl: string | null }> {
+    if (!this.orgRepo || !organisationId) {
+      return { logoUrl: null, bannerUrl: null };
+    }
+    let org = cache?.get(organisationId);
+    if (org === undefined) {
+      org = await this.orgRepo.findById(organisationId);
+      cache?.set(organisationId, org);
+    }
+    return {
+      name: org?.name,
+      logoUrl: await this.resolveMediaUrl(org?.logoUrl),
+      bannerUrl: await this.resolveMediaUrl(org?.bannerUrl),
+    };
+  }
 
   async listEvents(
     input: {
@@ -39,7 +80,8 @@ export class EventService {
       allowedOrgIds = Array.from(orgIds);
     }
     const res = await this.eventRepo.findPublicEvents({ ...input, allowedOrgIds });
-    const items = res.items.map((e) => this.mapToSummary(e));
+    const orgCache = new Map<string, Organisation | null>();
+    const items = await Promise.all(res.items.map((e) => this.enrichSummary(e, orgCache)));
     return {
       items,
       nextCursor: res.nextCursor,
@@ -59,7 +101,7 @@ export class EventService {
       this.eventRepo.findHosts(event.id),
     ]);
 
-    return this.mapToDetail(event, tickets, hosts);
+    return this.enrichDetail(event, tickets, hosts);
   }
 
   async getForOrg(id: string, caller: CallerContext): Promise<any> {
@@ -76,8 +118,9 @@ export class EventService {
       this.eventRepo.findHosts(event.id),
     ]);
 
+    const detail = await this.enrichDetail(event, tickets, hosts);
     return {
-      ...this.mapToDetail(event, tickets, hosts),
+      ...detail,
       orgId: event.organisationId,
       myRole: role,
     };
@@ -195,9 +238,9 @@ export class EventService {
       isTeamEvent: Boolean(input.isTeamEvent),
       minTeamSize: input.teamMinSize ?? 1,
       maxTeamSize: input.teamMaxSize ?? 1,
-      bannerUrl: input.imageKey ?? null,
-      posterUrl: input.posterImageKey ?? null,
-      speakers: input.speakers ?? [],
+      bannerUrl: await this.resolveMediaUrl(input.imageKey),
+      posterUrl: await this.resolveMediaUrl(input.posterImageKey),
+      speakers: await this.resolveSpeakers(input.speakers),
       customFields: input.customFields ?? [],
       hosts: input.hosts ?? [],
     });
@@ -225,7 +268,7 @@ export class EventService {
     }
 
     const hosts = await this.eventRepo.findHosts(created.id);
-    return this.mapToDetail(created, tickets, hosts);
+    return this.enrichDetail(created, tickets, hosts);
   }
 
   async updateEvent(id: string, input: any, caller: CallerContext): Promise<any> {
@@ -321,9 +364,9 @@ export class EventService {
       if (input.isTeamEvent !== undefined) updateData.isTeamEvent = Boolean(input.isTeamEvent);
       if (input.teamMinSize !== undefined) updateData.minTeamSize = input.teamMinSize;
       if (input.teamMaxSize !== undefined) updateData.maxTeamSize = input.teamMaxSize;
-      if (input.imageKey !== undefined) updateData.bannerUrl = input.imageKey;
-      if (input.posterImageKey !== undefined) updateData.posterUrl = input.posterImageKey;
-      if (input.speakers !== undefined) updateData.speakers = input.speakers;
+      if (input.imageKey !== undefined) updateData.bannerUrl = await this.resolveMediaUrl(input.imageKey);
+      if (input.posterImageKey !== undefined) updateData.posterUrl = await this.resolveMediaUrl(input.posterImageKey);
+      if (input.speakers !== undefined) updateData.speakers = await this.resolveSpeakers(input.speakers);
       if (input.customFields !== undefined) updateData.customFields = input.customFields;
       if (input.hosts !== undefined) updateData.hosts = input.hosts;
 
@@ -377,7 +420,7 @@ export class EventService {
         uow.eventRepo.findHosts(id),
       ]);
 
-      return this.mapToDetail(updatedEvent, tickets, hosts);
+      return this.enrichDetail(updatedEvent, tickets, hosts);
     });
   }
 
@@ -435,6 +478,35 @@ export class EventService {
     return {
       items,
       nextCursor: res.nextCursor,
+    };
+  }
+
+  private async enrichSummary(event: Event, orgCache?: Map<string, Organisation | null>): Promise<any> {
+    const [imageUrl, posterUrl, branding] = await Promise.all([
+      this.resolveMediaUrl(event.bannerUrl),
+      this.resolveMediaUrl(event.posterUrl),
+      this.resolveOrgBranding(event.organisationId, orgCache),
+    ]);
+    return {
+      ...this.mapToSummary(event),
+      organizer: branding.name || event.organizer || "",
+      organizerLogoUrl: branding.logoUrl,
+      organizerBannerUrl: branding.bannerUrl,
+      image: imageUrl || "",
+      posterImage: posterUrl,
+    };
+  }
+
+  private async enrichDetail(event: Event, tickets: Ticket[], hosts: any[]): Promise<any> {
+    const [summary, speakers] = await Promise.all([
+      this.enrichSummary(event),
+      this.resolveSpeakers(event.speakers),
+    ]);
+    const base = this.mapToDetail(event, tickets, hosts);
+    return {
+      ...base,
+      ...summary,
+      speakers,
     };
   }
 

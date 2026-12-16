@@ -60,6 +60,8 @@ export default function EventsClient() {
         description: e.tagline || e.title,
         category: e.category,
         organizer: e.organizer,
+        organizerLogoUrl: e.organizerLogoUrl ?? null,
+        organizerBannerUrl: e.organizerBannerUrl ?? null,
         image: e.image,
         posterImage: e.posterImage,
         date: e.date,

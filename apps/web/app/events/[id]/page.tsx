@@ -186,11 +186,18 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
       {/* Banner */}
       <div className="relative z-10 w-full px-4 pt-4 sm:pt-8 max-w-7xl mx-auto">
         <div className="w-full h-[35vh] md:h-[45vh] rounded-[2rem] overflow-hidden border border-[#E5E5EA]/50 relative bg-[#F5F5F7]">
-          <img
-            src={event.image}
-            alt={event.title}
-            className="w-full h-full object-cover"
-          />
+          {(event.image || event.organizerBannerUrl) ? (
+            <img
+              src={event.image || event.organizerBannerUrl || ""}
+              alt={event.title}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div
+              className="w-full h-full"
+              style={{ background: "linear-gradient(135deg, #111111 0%, #2b3315 65%, #cfe467 100%)" }}
+            />
+          )}
           <div className="absolute top-4 left-4 z-20">
             <BackButton />
           </div>
@@ -304,9 +311,17 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
 
                       {/* Organizer */}
                       <div className="flex items-center gap-4 p-2 pr-6 rounded-full bg-white border border-[#E5E5EA]">
-                        <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center shrink-0 border border-[#E5E5EA]/50">
-                          <Users className="text-[#6E6E73]" size={20} />
-                        </div>
+                        {event.organizerLogoUrl ? (
+                          <img
+                            src={event.organizerLogoUrl}
+                            alt={event.organizer || "Event Organizer"}
+                            className="w-12 h-12 rounded-full object-cover shrink-0 ring-2 ring-white bg-white"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center shrink-0 border border-[#E5E5EA]/50">
+                            <Users className="text-[#6E6E73]" size={20} />
+                          </div>
+                        )}
                         <div className="flex flex-col">
                           <span className="font-bold text-[15px] text-[#111111]">{event.organizer || "Campus Event Team"}</span>
                           <span className="text-[13px] font-medium text-[#6E6E73]">Event Organizer</span>

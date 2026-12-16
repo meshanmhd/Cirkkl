@@ -260,6 +260,8 @@ export class AuthService {
     role: "organisation" | "member";
     org?: {
       name?: string;
+      logoUrl?: string | null;
+      bannerUrl?: string | null;
       isOtpVerified: boolean;
       isApproved: boolean;
     };
@@ -267,6 +269,7 @@ export class AuthService {
       id: string;
       email: string | null;
       name?: string;
+      avatarUrl?: string | null;
       role: "organisation" | "member";
       qrCode?: string | null;
     };
@@ -280,6 +283,8 @@ export class AuthService {
           role: "organisation",
           org: {
             name: org.name,
+            logoUrl: org.logoUrl ?? null,
+            bannerUrl: org.bannerUrl ?? null,
             isOtpVerified: org.isOtpVerified,
             isApproved: org.status === "approved",
           },
@@ -288,12 +293,14 @@ export class AuthService {
 
       let email = userEmail || "";
       let name: string | undefined;
+      let avatarUrl: string | null = null;
       let qrCode: string | null = null;
       if (this.profileRepo) {
         try {
           const profile = await this.profileRepo.findByUserId(userId);
           if (profile?.email && !email) email = profile.email;
           if (profile?.fullName) name = profile.fullName;
+          if (profile?.avatarUrl) avatarUrl = profile.avatarUrl;
           if (profile?.cklId) qrCode = profile.cklId;
         } catch (profileError) {
           console.error(`Error fetching profile for user ${userId}:`, profileError);
@@ -308,6 +315,7 @@ export class AuthService {
           id: userId,
           email: email || null,
           ...(name ? { name } : {}),
+          avatarUrl,
           role: "member",
           qrCode,
         },

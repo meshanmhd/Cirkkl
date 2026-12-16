@@ -23,6 +23,20 @@ export interface Organisation {
   phone?: string | null;
   website?: string | null;
   logoKey?: string | null;
+  logoUrl?: string | null;
+  bannerUrl?: string | null;
+  tagline?: string | null;
+  description?: string | null;
+  category?: string | null;
+  contactEmail?: string | null;
+  location?: string | null;
+  instagramUrl?: string | null;
+  linkedinUrl?: string | null;
+  facebookUrl?: string | null;
+  youtubeUrl?: string | null;
+  githubUrl?: string | null;
+  mission?: string | null;
+  vision?: string | null;
   createdAt: Date;
   updatedAt?: Date;
 }

@@ -19,11 +19,14 @@ export default async function DashboardLayout({
     user_metadata: { full_name: context.org?.name || 'Organization' }
   }
   
-  // If org name exists, use it as display name
-  if (context.org?.name && user) {
-    user.user_metadata = { 
+  // If org name/logo exists, use it in topbar user metadata
+  if (user) {
+    const resolvedAvatar = context.org?.logo_url || (typeof user.avatar_url === "string" ? user.avatar_url : undefined)
+    user.avatar_url = resolvedAvatar ?? null
+    user.user_metadata = {
       ...user.user_metadata,
-      full_name: context.org.name 
+      ...(context.org?.name ? { full_name: context.org.name } : {}),
+      ...(resolvedAvatar ? { avatar_url: resolvedAvatar } : {}),
     }
   }
 
