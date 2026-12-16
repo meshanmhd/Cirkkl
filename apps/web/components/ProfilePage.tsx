@@ -39,6 +39,7 @@ import {
 import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import { ImageCropModal } from "@/components/ui/image-crop-modal";
 import { api, getErrorMessage } from "@/lib/api";
+import { useAuth } from "@/lib/auth/context";
 import type { UpdateProfileInput } from "@cirkkl/contracts";
 import {
   IMAGE_ACCEPT,
@@ -342,6 +343,7 @@ function toDraft(p: ProfileRecord) {
 }
 
 export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecord }) {
+  const { refreshAuth } = useAuth();
   const [profile, setProfile] = useState<ProfileRecord>(initialProfile ?? {});
   const [activeSection, setActiveSection] = useState("profile");
 
@@ -659,6 +661,7 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
         }));
       }
       setEditModalOpen(false);
+      refreshAuth().catch(() => {});
     } catch (e) {
       setModalError(getErrorMessage(e, "Failed to save profile changes."));
     } finally {

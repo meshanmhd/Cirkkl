@@ -455,7 +455,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
         >
           <DropdownMenuTrigger className="rounded-full shrink-0 overflow-hidden outline-none ring-2 ring-transparent focus-visible:ring-[#cfe467] transition-all">
             <Avatar className="h-9 w-9 border border-[#E5E5EA]">
-              <AvatarImage src={user.user_metadata?.avatar_url || (user as any).avatar_url || `https://api.dicebear.com/7.x/notionists/svg?seed=${user.id}`} alt={fullName} />
+              <AvatarImage src={user.user_metadata?.avatar_url || (user as any).avatar_url || (user as any).avatarUrl || `https://api.dicebear.com/7.x/notionists/svg?seed=${user.id}`} alt={fullName} />
               <AvatarFallback className="bg-[#F5F5F7] text-[#111111] font-medium text-xs">
                 {getInitials(fullName)}
               </AvatarFallback>
