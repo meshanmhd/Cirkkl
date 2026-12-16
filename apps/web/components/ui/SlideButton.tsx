@@ -149,7 +149,7 @@ function SlideButtonBase({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-[56px] rounded-[14px] flex items-center overflow-hidden touch-none select-none border ${externalCompleted ? 'border-[#E5E5EA] bg-[#F6F7F0]' :
+      className={`relative w-full h-[56px] rounded-[14px] flex items-center overflow-hidden touch-none select-none border ${externalCompleted ? 'border-[#E5E5EA] bg-white' :
         disabled ? 'bg-[#F5F5F7] border-[#E5E5EA] opacity-60' : 'bg-[#111111] border-black/5'
         }`}
     >
@@ -185,26 +185,65 @@ function SlideButtonBase({
       {externalCompleted && (() => {
         const isAttended = successMessage === 'Thank you for attending' || successMessage === 'Thankyou for attending';
         const isPending = successMessage?.includes('Pending');
+        const isRejected = successMessage === 'Rejected';
         const cfg = isAttended
-          ? { bg: 'bg-[#F6F7F0]', iconBg: 'bg-[#cfe467]/40', iconColor: 'text-[#4a6000]', Icon: PartyPopper, label: 'Thank you for attending', sub: 'See you at the next one!' }
+          ? {
+              bg: 'bg-white',
+              iconClass: 'text-[#111111]',
+              iconStyle: { background: 'linear-gradient(135deg, #cfe467 0%, #c8de58 100%)' },
+              Icon: PartyPopper,
+              label: 'Thank you for attending',
+              sub: 'See you at the next one!',
+              dotClass: 'bg-[#cfe467]',
+            }
           : isPending
-            ? { bg: 'bg-amber-50', iconBg: 'bg-amber-100', iconColor: 'text-amber-600', Icon: Clock, label: successMessage!, sub: "We'll notify you once confirmed." }
-            : successMessage === 'Rejected'
-              ? { bg: 'bg-red-50', iconBg: 'bg-red-100', iconColor: 'text-red-600', Icon: X, label: 'Rejected', sub: "Your registration was declined." }
-              : { bg: 'bg-[#F6F7F0]', iconBg: 'bg-[#cfe467]/40', iconColor: 'text-[#4a6000]', Icon: Check, label: 'Registered', sub: "We're glad you're part of this!" };
+            ? {
+                bg: 'bg-white',
+                iconClass: 'bg-amber-50 border border-amber-200/80 text-amber-600',
+                iconStyle: undefined,
+                Icon: Clock,
+                label: successMessage!,
+                sub: "We'll notify you once confirmed.",
+                dotClass: 'bg-amber-500',
+              }
+            : isRejected
+              ? {
+                  bg: 'bg-white',
+                  iconClass: 'bg-red-50 border border-red-200/80 text-red-600',
+                  iconStyle: undefined,
+                  Icon: X,
+                  label: 'Rejected',
+                  sub: 'Your registration was declined.',
+                  dotClass: 'bg-red-500',
+                }
+              : {
+                  bg: 'bg-white',
+                  iconClass: 'text-[#111111]',
+                  iconStyle: { background: 'linear-gradient(135deg, #cfe467 0%, #c8de58 100%)' },
+                  Icon: Check,
+                  label: 'Registered',
+                  sub: "We're glad you're part of this!",
+                  dotClass: 'bg-[#cfe467]',
+                };
         return (
-          <div className={`absolute inset-0 flex items-center px-3 gap-2.5 z-40 animate-fade-in rounded-[14px] ${cfg.bg}`}>
-            <div className={`w-8 h-8 rounded-[10px] ${cfg.iconBg} flex items-center justify-center shrink-0`}>
-              <cfg.Icon size={16} className={cfg.iconColor} strokeWidth={1.5} />
+          <div className={`absolute inset-0 flex items-center justify-between px-3 gap-2.5 z-40 animate-fade-in rounded-[14px] ${cfg.bg}`}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 ${cfg.iconClass}`}
+                style={cfg.iconStyle}
+              >
+                <cfg.Icon size={16} strokeWidth={1.8} />
+              </div>
+              <div className="flex flex-col justify-center min-w-0">
+                <span className="font-semibold text-[13px] leading-tight text-[#111111] tracking-tight truncate">
+                  {cfg.label}
+                </span>
+                <span className="text-[11px] text-[#6E6E73] font-medium truncate">
+                  {cfg.sub}
+                </span>
+              </div>
             </div>
-            <div className="flex flex-col justify-center">
-              <span className="font-bold text-[13px] leading-tight text-[#111111] tracking-tight">
-                {cfg.label}
-              </span>
-              <span className="text-[11px] text-[#6E6E73] font-medium">
-                {cfg.sub}
-              </span>
-            </div>
+            <span className={`w-2 h-2 rounded-full shrink-0 mr-1 ${cfg.dotClass}`} />
           </div>
         );
       })()}
