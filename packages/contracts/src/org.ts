@@ -172,6 +172,65 @@ export const DeleteEventRoleOutputSchema = z.object({
 });
 export type DeleteEventRoleOutput = z.infer<typeof DeleteEventRoleOutputSchema>;
 
+export const OrgAboutSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  email: z.string().nullable().optional().default(""),
+  logoUrl: z.string().nullable().optional(),
+  bannerUrl: z.string().nullable().optional(),
+  tagline: z.string().max(120, "Tagline must be 120 characters or less").nullable().optional(),
+  description: z.string().max(1500, "Description must be 1500 characters or less").nullable().optional(),
+  category: z.string().nullable().optional(),
+  contactEmail: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
+  website: z.string().nullable().optional(),
+  location: z.string().nullable().optional(),
+  instagramUrl: z.string().nullable().optional(),
+  linkedinUrl: z.string().nullable().optional(),
+  facebookUrl: z.string().nullable().optional(),
+  youtubeUrl: z.string().nullable().optional(),
+  githubUrl: z.string().nullable().optional(),
+  mission: z.string().nullable().optional(),
+  vision: z.string().nullable().optional(),
+});
+export type OrgAbout = z.infer<typeof OrgAboutSchema>;
+
+export const GetOrgAboutInputSchema = z.object({});
+export type GetOrgAboutInput = z.infer<typeof GetOrgAboutInputSchema>;
+
+export const GetOrgAboutOutputSchema = z.object({
+  about: OrgAboutSchema,
+});
+export type GetOrgAboutOutput = z.infer<typeof GetOrgAboutOutputSchema>;
+
+export const UpdateOrgAboutInputSchema = z.object({
+  name: z.string().min(1).optional(),
+  logoKey: z.string().nullable().optional(),
+  bannerKey: z.string().nullable().optional(),
+  logoUrl: z.string().nullable().optional(),
+  bannerUrl: z.string().nullable().optional(),
+  tagline: z.string().max(120, "Tagline must be 120 characters or less").nullable().optional(),
+  description: z.string().max(1500, "Description must be 1500 characters or less").nullable().optional(),
+  category: z.string().nullable().optional(),
+  contactEmail: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
+  website: z.string().nullable().optional(),
+  location: z.string().nullable().optional(),
+  instagramUrl: z.string().nullable().optional(),
+  linkedinUrl: z.string().nullable().optional(),
+  facebookUrl: z.string().nullable().optional(),
+  youtubeUrl: z.string().nullable().optional(),
+  githubUrl: z.string().nullable().optional(),
+  mission: z.string().nullable().optional(),
+  vision: z.string().nullable().optional(),
+});
+export type UpdateOrgAboutInput = z.infer<typeof UpdateOrgAboutInputSchema>;
+
+export const UpdateOrgAboutOutputSchema = z.object({
+  about: OrgAboutSchema,
+});
+export type UpdateOrgAboutOutput = z.infer<typeof UpdateOrgAboutOutputSchema>;
+
 export const OrgMemberItemSchema = z.object({
   id: z.string().uuid(),
   userId: z.string().uuid(),
@@ -364,5 +423,25 @@ export const confirmAttendanceOperation: Operation<typeof ConfirmAttendanceInput
   auth: "org",
   input: ConfirmAttendanceInputSchema,
   output: ConfirmAttendanceOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
+};
+
+export const getOrgAboutOperation: Operation<typeof GetOrgAboutInputSchema, typeof GetOrgAboutOutputSchema> = {
+  name: "org.getAbout",
+  method: "GET",
+  path: "/api/v1/org/about",
+  auth: "org",
+  input: GetOrgAboutInputSchema,
+  output: GetOrgAboutOutputSchema,
+  errorCodes: ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
+};
+
+export const updateOrgAboutOperation: Operation<typeof UpdateOrgAboutInputSchema, typeof UpdateOrgAboutOutputSchema> = {
+  name: "org.updateAbout",
+  method: "PUT",
+  path: "/api/v1/org/about",
+  auth: "org",
+  input: UpdateOrgAboutInputSchema,
+  output: UpdateOrgAboutOutputSchema,
   errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
 };

@@ -15,6 +15,13 @@ import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ImageUploadZone } from "@/components/ui/image-upload-zone";
+import {
+  IMAGE_ACCEPT,
+  IMAGE_PRESETS,
+  uploadImageAsset,
+  validateImageFile,
+} from "@/lib/image-upload";
 
 const CATEGORIES = ["General", "Technical", "Hackathons", "Cultural", "Workshops", "Seminars", "Sports", "Competitions", "Music"];
 const FIELD_TYPES = [
@@ -156,40 +163,6 @@ function CustomSelect({ options, value, onChange, placeholder }: {
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function ImageUploadZone({ label, hint, aspectClass, value, onChange, required }: {
-  label: string; hint: string; aspectClass: string; value: ImageState; onChange: (v: ImageState) => void; required?: boolean;
-}) {
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) onChange({ file, preview: URL.createObjectURL(file) });
-  };
-  return (
-    <div>
-      <label className="block text-[13px] font-semibold text-[#111111] mb-2">
-        {label} {required && <span className="text-red-500">*</span>}
-      </label>
-      <div className={`relative w-full ${aspectClass} rounded-2xl border-2 border-dashed border-[#E5E5EA] bg-[#F7F7F8] overflow-hidden group hover:border-[#cfe467] transition-colors cursor-pointer`}>
-        <input type="file" accept="image/*" onChange={handleChange} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-        {value.preview ? (
-          <>
-            <img src={value.preview} alt="Preview" className="w-full h-full object-cover" />
-            <button type="button" onClick={(e) => { e.stopPropagation(); onChange({ file: null, preview: null }); }}
-              className="absolute top-2 right-2 z-20 w-8 h-8 bg-black/60 rounded-full flex items-center justify-center text-white hover:bg-black/80 transition">
-              <X size={14} />
-            </button>
-          </>
-        ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-[#6E6E73] group-hover:text-[#111111] transition-colors gap-2">
-            <Upload size={22} className="opacity-50" />
-            <p className="text-[13px] font-medium">Upload {label}</p>
-            <p className="text-[11px] opacity-50">{hint}</p>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
@@ -355,28 +328,35 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
   const removeSpeaker = (id: string) => setSpeakers(s => s.filter(ss => ss.id !== id));
   const handleSpeakerImage = (id: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setSpeakers(s => s.map(ss => ss.id === id ? { ...ss, imageFile: file, imageUrl: url } : ss));
+    e.target.value = "";
+    if (!file) return;
+    const err = validateImageFile(file, {
+      maxBytes: IMAGE_PRESETS.speakerAvatar.maxBytes,
+      label: IMAGE_PRESETS.speakerAvatar.label,
+    });
+    if (err) {
+      setError(err);
+      return;
     }
+    setError("");
+    const url = URL.createObjectURL(file);
+    setSpeakers(s => s.map(ss => ss.id === id ? { ...ss, imageFile: file, imageUrl: url } : ss));
   };
 
-  const uploadImageKey = async (file: File): Promise<string> => {
-    const { uploadUrl, key } = await api.uploads.requestUpload({
+  const uploadImageKey = async (
+    file: File,
+    preset: { maxBytes: number; maxWidth: number; maxHeight: number; label: string }
+  ): Promise<string> => {
+    return uploadImageAsset({
       targetType: "event_image",
-      fileName: file.name,
-      contentType: file.type || "image/jpeg",
-      sizeBytes: file.size,
+      file,
+      maxBytes: preset.maxBytes,
+      label: preset.label,
+      optimize: {
+        maxWidth: preset.maxWidth,
+        maxHeight: preset.maxHeight,
+      },
     });
-    const res = await fetch(uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": file.type || "image/jpeg" },
-      body: file,
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to upload image: ${file.name}`);
-    }
-    return key;
   };
 
   useEffect(() => {
@@ -523,11 +503,11 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
 
       let bannerKey: string | undefined = undefined;
       if (banner.file) {
-        bannerKey = await uploadImageKey(banner.file);
+        bannerKey = await uploadImageKey(banner.file, IMAGE_PRESETS.eventBanner);
       }
       let posterKey: string | undefined = undefined;
       if (poster.file) {
-        posterKey = await uploadImageKey(poster.file);
+        posterKey = await uploadImageKey(poster.file, IMAGE_PRESETS.eventPoster);
       }
 
       const uploadedSpeakers = await Promise.all(
@@ -535,7 +515,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
           .filter(s => s.name.trim())
           .map(async (s) => {
             if (s.imageFile) {
-              const key = await uploadImageKey(s.imageFile);
+              const key = await uploadImageKey(s.imageFile, IMAGE_PRESETS.speakerAvatar);
               return { id: s.id || crypto.randomUUID(), name: s.name.trim(), subtext: s.subtext?.trim() || undefined, imageUrl: key };
             }
             return { id: s.id || crypto.randomUUID(), name: s.name.trim(), subtext: s.subtext?.trim() || undefined, imageUrl: s.imageUrl || undefined };
@@ -667,8 +647,8 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
         <div ref={el => { sectionRefs.current["media"] = el; }} id="media" className="scroll-mt-24">
           <SectionCard id="media" title="Cover Media">
             <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-6 items-start">
-              <ImageUploadZone label="Banner Image" hint="16:9 · 1920×1080 recommended" aspectClass="aspect-[16/9]" value={banner} onChange={setBanner} required />
-              <ImageUploadZone label="Poster Image" hint="9:16 · Portrait recommended" aspectClass="aspect-[9/16]" value={poster} onChange={setPoster} required />
+              <ImageUploadZone label="Banner Image" hint="16:9 · 1920×1080" aspectClass="aspect-[16/9]" maxBytes={IMAGE_PRESETS.eventBanner.maxBytes} value={banner} onChange={setBanner} required />
+              <ImageUploadZone label="Poster Image" hint="9:16 · Portrait" aspectClass="aspect-[9/16]" maxBytes={IMAGE_PRESETS.eventPoster.maxBytes} value={poster} onChange={setPoster} required />
             </div>
           </SectionCard>
         </div>
@@ -1043,7 +1023,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
                     <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
                       <div className="shrink-0 flex flex-col gap-2">
                         <label className="relative w-20 h-20 rounded-full bg-[#F5F5F7] border border-[#E5E5EA] flex items-center justify-center cursor-pointer overflow-hidden hover:bg-[#EBEBEF] transition-colors group mx-auto sm:mx-0">
-                          <input type="file" accept="image/*" className="hidden" onChange={e => handleSpeakerImage(s.id, e)} />
+                          <input type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={e => handleSpeakerImage(s.id, e)} />
                           {s.imageUrl ? (
                             <img src={s.imageUrl} alt="preview" className="w-full h-full object-cover" />
                           ) : (

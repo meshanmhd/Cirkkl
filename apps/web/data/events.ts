@@ -8,6 +8,8 @@ export interface Event {
   location: string;
   category: string;
   organizer: string;
+  organizerLogoUrl?: string | null;
+  organizerBannerUrl?: string | null;
   seats: number;
   seatsAvailable: number;
   image: string;

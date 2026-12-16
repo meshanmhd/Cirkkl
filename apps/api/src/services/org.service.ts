@@ -9,7 +9,8 @@ import {
   TicketRepo,
   TransactionRunner,
 } from "../ports/repositories";
-import { Event } from "../ports/domain";
+import { StorageProvider } from "../ports/storage.provider";
+import { Event, Organisation } from "../ports/domain";
 import { CallerContext } from "./auth.service";
 import { assertEventManagementAccess, EventAccessRole } from "./event-access";
 import { badRequest, forbidden, notFound } from "../errors";
@@ -26,7 +27,8 @@ export class OrgService {
     private readonly profileRepo: ProfileRepo,
     private readonly notificationRepo: NotificationRepo,
     private readonly transactionRunner: TransactionRunner,
-    private readonly orgRepo?: OrganisationRepo
+    private readonly orgRepo?: OrganisationRepo,
+    private readonly storageProvider?: StorageProvider
   ) {}
 
   private async assertEventAccess(
@@ -456,6 +458,112 @@ export class OrgService {
         college: profile?.college,
       },
     };
+  }
+
+  private mapOrgAbout(org: Organisation) {
+    return {
+      id: org.id,
+      name: org.name,
+      email: org.email || "",
+      logoUrl: org.logoUrl ?? null,
+      bannerUrl: org.bannerUrl ?? null,
+      tagline: org.tagline ?? null,
+      description: org.description ?? null,
+      category: org.category ?? null,
+      contactEmail: org.contactEmail ?? null,
+      phone: org.phone ?? null,
+      website: org.website ?? null,
+      location: org.location ?? null,
+      instagramUrl: org.instagramUrl ?? null,
+      linkedinUrl: org.linkedinUrl ?? null,
+      facebookUrl: org.facebookUrl ?? null,
+      youtubeUrl: org.youtubeUrl ?? null,
+      githubUrl: org.githubUrl ?? null,
+      mission: org.mission ?? null,
+      vision: org.vision ?? null,
+    };
+  }
+
+  async getOrgAbout(caller: CallerContext): Promise<{ about: any }> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const org = await this.orgRepo.findById(caller.orgId);
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+    return { about: this.mapOrgAbout(org) };
+  }
+
+  async updateOrgAbout(input: any, caller: CallerContext): Promise<{ about: any }> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const existing = await this.orgRepo.findById(caller.orgId);
+    if (!existing) {
+      throw notFound("Organisation not found");
+    }
+
+    const updateData: Partial<Organisation> = {};
+    const normalizeText = (val: unknown) =>
+      typeof val === "string" ? (val.trim() || null) : (val === null ? null : undefined);
+
+    if (input.name !== undefined && typeof input.name === "string" && input.name.trim()) {
+      updateData.name = input.name.trim();
+    }
+    if (input.logoKey) {
+      if (!String(input.logoKey).startsWith(`orgs/${caller.orgId}/`)) {
+        throw badRequest(`Logo key must start with orgs/${caller.orgId}/`);
+      }
+      updateData.logoUrl = this.storageProvider
+        ? await this.storageProvider.getPublicUrl(input.logoKey)
+        : input.logoKey;
+    } else if (input.logoUrl !== undefined) {
+      updateData.logoUrl = normalizeText(input.logoUrl);
+    }
+
+    if (input.bannerKey) {
+      if (!String(input.bannerKey).startsWith(`orgs/${caller.orgId}/`)) {
+        throw badRequest(`Banner key must start with orgs/${caller.orgId}/`);
+      }
+      updateData.bannerUrl = this.storageProvider
+        ? await this.storageProvider.getPublicUrl(input.bannerKey)
+        : input.bannerKey;
+    } else if (input.bannerUrl !== undefined) {
+      updateData.bannerUrl = normalizeText(input.bannerUrl);
+    }
+
+    const textFields: Array<[string, keyof Organisation]> = [
+      ["tagline", "tagline"],
+      ["description", "description"],
+      ["category", "category"],
+      ["contactEmail", "contactEmail"],
+      ["phone", "phone"],
+      ["website", "website"],
+      ["location", "location"],
+      ["instagramUrl", "instagramUrl"],
+      ["linkedinUrl", "linkedinUrl"],
+      ["facebookUrl", "facebookUrl"],
+      ["youtubeUrl", "youtubeUrl"],
+      ["githubUrl", "githubUrl"],
+      ["mission", "mission"],
+      ["vision", "vision"],
+    ];
+
+    for (const [inputKey, domainKey] of textFields) {
+      if (input[inputKey] !== undefined) {
+        (updateData as any)[domainKey] = normalizeText(input[inputKey]);
+      }
+    }
+
+    const updated = await this.orgRepo.update(caller.orgId, updateData);
+    return { about: this.mapOrgAbout(updated) };
   }
 
   async confirmAttendance(eventId: string, registrationId: string, caller: CallerContext): Promise<any> {

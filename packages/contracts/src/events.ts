@@ -55,6 +55,8 @@ export const EventSummarySchema = z.object({
   tagline: z.string().nullable().optional(),
   category: z.string(),
   organizer: z.string(),
+  organizerLogoUrl: z.string().nullable().optional(),
+  organizerBannerUrl: z.string().nullable().optional(),
   image: z.string(),
   posterImage: z.string().nullable().optional(),
   date: z.string(),

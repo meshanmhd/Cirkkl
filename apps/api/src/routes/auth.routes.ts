@@ -93,7 +93,8 @@ export function createAuthRoutes(authService: AuthService) {
         user: {
           id: me.userId,
           email: me.email || null,
-          name: me.org ? (me.org.name || "Organisation") : "",
+          name: me.org ? (me.org.name || "Organisation") : (me.user?.name || ""),
+          avatarUrl: me.org ? (me.org.logoUrl ?? null) : (me.user?.avatarUrl ?? null),
           role: me.role,
         },
       },

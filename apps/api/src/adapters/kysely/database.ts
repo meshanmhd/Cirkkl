@@ -22,6 +22,22 @@ export interface OrganisationsTable {
   org_otp: string | null;
   otp_expires_at: Date | null;
   otp_failed_attempts: number;
+  logo_url?: string | null;
+  banner_url?: string | null;
+  tagline?: string | null;
+  description?: string | null;
+  category?: string | null;
+  contact_email?: string | null;
+  phone?: string | null;
+  website?: string | null;
+  location?: string | null;
+  instagram_url?: string | null;
+  linkedin_url?: string | null;
+  facebook_url?: string | null;
+  youtube_url?: string | null;
+  github_url?: string | null;
+  mission?: string | null;
+  vision?: string | null;
   created_at: Generated<Date>;
 }
 

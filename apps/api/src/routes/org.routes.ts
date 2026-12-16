@@ -6,12 +6,14 @@ import {
   CreateEventRoleInputSchema,
   DeleteEventRoleInputSchema,
   GetEventRolesInputSchema,
+  GetOrgAboutInputSchema,
   GetOrgEventRegistrationsInputSchema,
   ListMembersInputSchema,
   RejectRegistrationInputSchema,
   ScanAttendanceInputSchema,
   ToggleAttendanceInputSchema,
   UpdateMemberRoleInputSchema,
+  UpdateOrgAboutInputSchema,
 } from "@cirkkl/contracts";
 import { OrgService } from "../services/org.service";
 import { requireOrg, requireUser } from "./middleware/auth";
@@ -125,6 +127,21 @@ export function createOrgRoutes(orgService: OrgService) {
     const body = await c.req.json();
     const parsed = ConfirmAttendanceInputSchema.parse({ ...body, eventId });
     const result = await orgService.confirmAttendance(parsed.eventId, parsed.registrationId, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/about", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    GetOrgAboutInputSchema.parse({});
+    const result = await orgService.getOrgAbout(caller);
+    return c.json(result, 200);
+  });
+
+  router.put("/about", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const body = await c.req.json();
+    const parsed = UpdateOrgAboutInputSchema.parse(body);
+    const result = await orgService.updateOrgAbout(parsed, caller);
     return c.json(result, 200);
   });
 

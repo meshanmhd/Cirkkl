@@ -97,6 +97,8 @@ export const MeOutputSchema = z.object({
   org: z
     .object({
       name: z.string().optional(),
+      logoUrl: z.string().nullable().optional(),
+      bannerUrl: z.string().nullable().optional(),
       isOtpVerified: z.boolean(),
       isApproved: z.boolean(),
     })
@@ -106,6 +108,7 @@ export const MeOutputSchema = z.object({
       id: z.string().uuid(),
       email: z.string().nullable().optional(),
       name: z.string().optional(),
+      avatarUrl: z.string().nullable().optional(),
       role: UserRoleSchema,
       qrCode: z.string().nullable().optional(),
     })

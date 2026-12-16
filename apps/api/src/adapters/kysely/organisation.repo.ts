@@ -1,12 +1,45 @@
 import { timingSafeEqual } from "crypto";
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import { Database } from "./database";
 import { OrganisationRepo, VerifyOtpResult } from "../../ports/repositories";
 import { Organisation, OrgStatus } from "../../ports/domain";
 import { decryptOtp, verifyLegacyHmac } from "../../crypto";
 
 export class KyselyOrganisationRepo implements OrganisationRepo {
+  private schemaEnsured: Promise<void> | null = null;
+
   constructor(private readonly db: Kysely<Database>) {}
+
+  private ensureAboutSchema(): Promise<void> {
+    if (!this.schemaEnsured) {
+      this.schemaEnsured = (async () => {
+        try {
+          await sql`
+            ALTER TABLE organisations
+              ADD COLUMN IF NOT EXISTS logo_url text,
+              ADD COLUMN IF NOT EXISTS banner_url text,
+              ADD COLUMN IF NOT EXISTS tagline text,
+              ADD COLUMN IF NOT EXISTS description text,
+              ADD COLUMN IF NOT EXISTS category text,
+              ADD COLUMN IF NOT EXISTS contact_email text,
+              ADD COLUMN IF NOT EXISTS phone text,
+              ADD COLUMN IF NOT EXISTS website text,
+              ADD COLUMN IF NOT EXISTS location text,
+              ADD COLUMN IF NOT EXISTS instagram_url text,
+              ADD COLUMN IF NOT EXISTS linkedin_url text,
+              ADD COLUMN IF NOT EXISTS facebook_url text,
+              ADD COLUMN IF NOT EXISTS youtube_url text,
+              ADD COLUMN IF NOT EXISTS github_url text,
+              ADD COLUMN IF NOT EXISTS mission text,
+              ADD COLUMN IF NOT EXISTS vision text
+          `.execute(this.db);
+        } catch {
+          // Ignore if DB user lacks DDL or columns already exist
+        }
+      })();
+    }
+    return this.schemaEnsured;
+  }
 
   private mapRow(row: any): Organisation {
     return {
@@ -19,11 +52,28 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       otp: row.org_otp,
       otpExpiresAt: row.otp_expires_at ? new Date(row.otp_expires_at) : null,
       otpFailedAttempts: row.otp_failed_attempts ?? 0,
+      logoUrl: row.logo_url ?? null,
+      bannerUrl: row.banner_url ?? null,
+      tagline: row.tagline ?? null,
+      description: row.description ?? null,
+      category: row.category ?? null,
+      contactEmail: row.contact_email ?? null,
+      phone: row.phone ?? null,
+      website: row.website ?? null,
+      location: row.location ?? null,
+      instagramUrl: row.instagram_url ?? null,
+      linkedinUrl: row.linkedin_url ?? null,
+      facebookUrl: row.facebook_url ?? null,
+      youtubeUrl: row.youtube_url ?? null,
+      githubUrl: row.github_url ?? null,
+      mission: row.mission ?? null,
+      vision: row.vision ?? null,
       createdAt: new Date(row.created_at),
     };
   }
 
   async findById(id: string): Promise<Organisation | null> {
+    await this.ensureAboutSchema();
     const row = await this.db.selectFrom("organisations").selectAll().where("id", "=", id).executeTakeFirst();
     console.log(`[OrgRepo] findById(${id}):`, row ? "FOUND" : "NOT FOUND");
     return row ? this.mapRow(row) : null;
@@ -57,6 +107,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
   }
 
   async update(id: string, data: Partial<Organisation>): Promise<Organisation> {
+    await this.ensureAboutSchema();
     const values: Record<string, unknown> = {};
     if (data.name !== undefined) values.name = data.name;
     if (data.email !== undefined) values.email = data.email;
@@ -65,6 +116,22 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     if (data.otp !== undefined) values.org_otp = data.otp;
     if (data.otpExpiresAt !== undefined) values.otp_expires_at = data.otpExpiresAt;
     if (data.otpFailedAttempts !== undefined) values.otp_failed_attempts = data.otpFailedAttempts;
+    if (data.logoUrl !== undefined) values.logo_url = data.logoUrl;
+    if (data.bannerUrl !== undefined) values.banner_url = data.bannerUrl;
+    if (data.tagline !== undefined) values.tagline = data.tagline;
+    if (data.description !== undefined) values.description = data.description;
+    if (data.category !== undefined) values.category = data.category;
+    if (data.contactEmail !== undefined) values.contact_email = data.contactEmail;
+    if (data.phone !== undefined) values.phone = data.phone;
+    if (data.website !== undefined) values.website = data.website;
+    if (data.location !== undefined) values.location = data.location;
+    if (data.instagramUrl !== undefined) values.instagram_url = data.instagramUrl;
+    if (data.linkedinUrl !== undefined) values.linkedin_url = data.linkedinUrl;
+    if (data.facebookUrl !== undefined) values.facebook_url = data.facebookUrl;
+    if (data.youtubeUrl !== undefined) values.youtube_url = data.youtubeUrl;
+    if (data.githubUrl !== undefined) values.github_url = data.githubUrl;
+    if (data.mission !== undefined) values.mission = data.mission;
+    if (data.vision !== undefined) values.vision = data.vision;
 
     if (Object.keys(values).length > 0) {
       await this.db.updateTable("organisations").set(values).where("id", "=", id).execute();

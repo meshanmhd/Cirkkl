@@ -41,6 +41,8 @@ import {
   updateMemberRoleOperation,
   scanAttendanceOperation,
   confirmAttendanceOperation,
+  getOrgAboutOperation,
+  updateOrgAboutOperation,
 } from "./org";
 import {
   listNotificationsOperation,
@@ -93,6 +95,8 @@ export const operations = [
   updateMemberRoleOperation,
   scanAttendanceOperation,
   confirmAttendanceOperation,
+  getOrgAboutOperation,
+  updateOrgAboutOperation,
   listNotificationsOperation,
   markNotificationReadOperation,
   markAllNotificationsReadOperation,

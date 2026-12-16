@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import { DotQRCode } from "./DotQRCode";
 import { registerForEvent } from '@/app/actions/registration';
 import { api, getErrorMessage } from "@/lib/api";
+import { IMAGE_ACCEPT, IMAGE_PRESETS, uploadImageAsset, validateImageFile } from "@/lib/image-upload";
 
 type CustomField = {
   id?: string;
@@ -248,6 +249,7 @@ function RegistrationModal({
   const [transactionId, setTransactionId] = useState("");
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
+  const [paymentProofError, setPaymentProofError] = useState("");
   const [declarationChecked, setDeclarationChecked] = useState(false);
 
   const [teamName, setTeamName] = useState("");
@@ -596,12 +598,27 @@ function RegistrationModal({
                     Payment Screenshot<span className="text-red-400 ml-0.5">*</span>
                   </label>
                   {!paymentProofPreview ? (
-                    <label className="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-[12px] border border-dashed border-[#E5E5EA] bg-[#F7F7F8] hover:bg-[#F0F0F2] transition-colors cursor-pointer">
-                      <Upload size={15} className="text-[#9E9EA7]" />
-                      <span className="text-[13px] font-medium text-[#111111]">Upload Screenshot</span>
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => {
+                    <label className="flex flex-col items-center justify-center gap-1 w-full px-4 py-3 rounded-[12px] border border-dashed border-[#E5E5EA] bg-[#F7F7F8] hover:bg-[#F0F0F2] transition-colors cursor-pointer">
+                      <div className="flex items-center gap-2">
+                        <Upload size={15} className="text-[#9E9EA7]" />
+                        <span className="text-[13px] font-medium text-[#111111]">Upload Screenshot</span>
+                      </div>
+                      <span className="text-[11px] text-[#9E9EA7]">PNG, JPG, WebP · Max {IMAGE_PRESETS.paymentProof.maxMbLabel}</span>
+                      <input type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (file) { setPaymentProofFile(file); setPaymentProofPreview(URL.createObjectURL(file)); }
+                        e.target.value = "";
+                        if (!file) return;
+                        const err = validateImageFile(file, {
+                          maxBytes: IMAGE_PRESETS.paymentProof.maxBytes,
+                          label: IMAGE_PRESETS.paymentProof.label,
+                        });
+                        if (err) {
+                          setPaymentProofError(err);
+                          return;
+                        }
+                        setPaymentProofError("");
+                        setPaymentProofFile(file);
+                        setPaymentProofPreview(URL.createObjectURL(file));
                       }} />
                     </label>
                   ) : (
@@ -610,10 +627,13 @@ function RegistrationModal({
                         <img src={paymentProofPreview} alt="Preview" className="w-8 h-8 rounded-[8px] object-cover border border-[#E5E5EA]" />
                         <span className="text-[13px] font-medium text-[#111111] truncate">{paymentProofFile?.name}</span>
                       </div>
-                      <button type="button" onClick={() => { setPaymentProofFile(null); setPaymentProofPreview(null); }} className="w-7 h-7 flex items-center justify-center rounded-full bg-[#F5F5F7] text-[#9E9EA7] hover:text-red-500 transition-colors shrink-0">
+                      <button type="button" onClick={() => { setPaymentProofFile(null); setPaymentProofPreview(null); setPaymentProofError(""); }} className="w-7 h-7 flex items-center justify-center rounded-full bg-[#F5F5F7] text-[#9E9EA7] hover:text-red-500 transition-colors shrink-0">
                         <X size={13} />
                       </button>
                     </div>
+                  )}
+                  {paymentProofError && (
+                    <p className="text-[12px] font-medium text-red-600">{paymentProofError}</p>
                   )}
                 </div>
 
@@ -769,31 +789,17 @@ export const SlideButton = ({ onComplete, event, isFull = false, userRegistratio
 
       let paymentProofKey: string | null = null;
       if (paymentProofFile) {
-        const uploadRes = await api.uploads.requestUpload({
+        paymentProofKey = await uploadImageAsset({
           targetType: "payment_proof",
-          fileName: paymentProofFile.name,
-          contentType: paymentProofFile.type || "image/jpeg",
-          sizeBytes: paymentProofFile.size,
+          file: paymentProofFile,
+          maxBytes: IMAGE_PRESETS.paymentProof.maxBytes,
+          label: IMAGE_PRESETS.paymentProof.label,
+          optimize: {
+            maxWidth: IMAGE_PRESETS.paymentProof.maxWidth,
+            maxHeight: IMAGE_PRESETS.paymentProof.maxHeight,
+            baseName: "payment-proof",
+          },
         });
-
-        const uploadHeaders: Record<string, string> = {
-          ...(uploadRes.headers || {}),
-        };
-        if (paymentProofFile.type) {
-          uploadHeaders["Content-Type"] = paymentProofFile.type;
-        }
-
-        const putRes = await fetch(uploadRes.uploadUrl, {
-          method: uploadRes.method || "PUT",
-          headers: uploadHeaders,
-          body: paymentProofFile,
-        });
-
-        if (!putRes.ok) {
-          throw new Error("Failed to upload payment proof. Please try again.");
-        }
-
-        paymentProofKey = uploadRes.key;
       }
 
       const result = await registerForEvent({
@@ -821,7 +827,7 @@ export const SlideButton = ({ onComplete, event, isFull = false, userRegistratio
       if (onComplete) onComplete();
       router.refresh();
     } catch (err) {
-      console.error(err);
+      alert(getErrorMessage(err, "Registration failed. Please try again."));
     } finally {
       setLoading(false);
     }

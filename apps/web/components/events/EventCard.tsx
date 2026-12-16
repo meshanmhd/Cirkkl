@@ -56,8 +56,15 @@ export default function EventCard({ event }: EventCardProps) {
                 <Lock size={11} className="text-[#6E6E73] shrink-0" />
               )}
               {event.organizer && (
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6E6E73] truncate">
-                  {event.organizer}
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#6E6E73] truncate">
+                  {event.organizerLogoUrl && (
+                    <img
+                      src={event.organizerLogoUrl}
+                      alt={event.organizer}
+                      className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#E5E5EA]"
+                    />
+                  )}
+                  <span className="truncate">{event.organizer}</span>
                 </span>
               )}
             </div>
