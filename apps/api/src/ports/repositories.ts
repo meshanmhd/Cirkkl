@@ -143,6 +143,14 @@ export interface VerifyOtpResult {
 export interface OrganisationRepo {
   findById(id: string): Promise<Organisation | null>;
   findByOwnerId(ownerId: string): Promise<Organisation | null>;
+  findPublicCommunities?(filters?: {
+    search?: string;
+    category?: string;
+    verifiedFilter?: "all" | "verified" | "independent";
+    sort?: "popular" | "recent" | "alphabetical";
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<Organisation & { memberCount: number; eventCount: number }>>;
   create(
     data: Omit<Organisation, "id" | "createdAt" | "updatedAt">
   ): Promise<Organisation>;

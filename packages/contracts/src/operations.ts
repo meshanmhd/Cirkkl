@@ -50,6 +50,7 @@ import {
   cancelOrgMemberInviteOperation,
   acceptOrgInviteOperation,
   declineOrgInviteOperation,
+  listCommunitiesOperation,
 } from "./org";
 import {
   listNotificationsOperation,
@@ -75,6 +76,7 @@ export const operations = [
   resendOrgOtpOperation,
   meOperation,
   listEventsOperation,
+  listCommunitiesOperation,
   getEventOperation,
   getForOrgOperation,
   createEventOperation,

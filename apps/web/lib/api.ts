@@ -49,6 +49,9 @@ import {
   InviteOrgMemberInput,
   InviteOrgMemberOutput,
   InviteOrgMemberOutputSchema,
+  ListCommunitiesInput,
+  ListCommunitiesOutput,
+  ListCommunitiesOutputSchema,
   ListEventsInput,
   ListEventsOutput,
   ListEventsOutputSchema,
@@ -396,6 +399,21 @@ export const api = {
         }
         throw err;
       }
+    },
+  },
+  communities: {
+    list: async (params?: Partial<ListCommunitiesInput>): Promise<ListCommunitiesOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.category) searchParams.set("category", params.category);
+      if (params?.verifiedFilter) searchParams.set("verifiedFilter", params.verifiedFilter);
+      if (params?.sort) searchParams.set("sort", params.sort);
+      if (params?.page) searchParams.set("page", String(params.page));
+      if (params?.limit) searchParams.set("limit", String(params.limit));
+
+      const query = searchParams.toString();
+      const path = `/api/v1/communities${query ? `?${query}` : ""}`;
+      return request<ListCommunitiesOutput>(path, { method: "GET" }, ListCommunitiesOutputSchema);
     },
   },
   events: {

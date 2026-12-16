@@ -512,6 +512,61 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
     return null;
   }
 
+  async findPublicCommunities(filters?: {
+    search?: string;
+    category?: string;
+    verifiedFilter?: "all" | "verified" | "independent";
+    sort?: "popular" | "recent" | "alphabetical";
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResult<Organisation & { memberCount: number; eventCount: number }>> {
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 24;
+    const offset = (page - 1) * limit;
+
+    let list = Array.from(this.organisations.values()).filter((o) => o.status === "approved");
+    if (filters?.category && filters.category.toLowerCase() !== "all") {
+      const cat = filters.category.toLowerCase();
+      list = list.filter((o) => (o.category || "").toLowerCase() === cat);
+    }
+    if (filters?.verifiedFilter === "verified") {
+      list = list.filter((o) => Boolean(o.cklVerified));
+    } else if (filters?.verifiedFilter === "independent") {
+      list = list.filter((o) => !o.cklVerified);
+    }
+    if (filters?.search && filters.search.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      list = list.filter(
+        (o) =>
+          o.name.toLowerCase().includes(q) ||
+          (o.tagline || "").toLowerCase().includes(q) ||
+          (o.description || "").toLowerCase().includes(q) ||
+          (o.category || "").toLowerCase().includes(q) ||
+          (o.location || "").toLowerCase().includes(q)
+      );
+    }
+
+    const enriched = list.map((o) => ({ ...o, memberCount: 0, eventCount: 0 }));
+    const sort = filters?.sort ?? "popular";
+    enriched.sort((a, b) => {
+      if (sort === "alphabetical") return a.name.localeCompare(b.name);
+      if (sort === "recent") return b.createdAt.getTime() - a.createdAt.getTime();
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+
+    const total = enriched.length;
+    const totalPages = Math.ceil(total / limit);
+    return {
+      items: enriched.slice(offset, offset + limit),
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    };
+  }
+
   async create(data: Omit<Organisation, "id" | "createdAt" | "updatedAt">): Promise<Organisation> {
     const id = data.ownerId;
     const org: Organisation = {

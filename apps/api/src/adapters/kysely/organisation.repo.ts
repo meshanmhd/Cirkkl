@@ -31,7 +31,8 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
               ADD COLUMN IF NOT EXISTS youtube_url text,
               ADD COLUMN IF NOT EXISTS github_url text,
               ADD COLUMN IF NOT EXISTS mission text,
-              ADD COLUMN IF NOT EXISTS vision text
+              ADD COLUMN IF NOT EXISTS vision text,
+              ADD COLUMN IF NOT EXISTS ckl_verified boolean NOT NULL DEFAULT false
           `.execute(this.db);
         } catch {
           // Ignore if DB user lacks DDL or columns already exist
@@ -49,6 +50,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       email: row.email,
       status: (row.is_approved ? "approved" : "pending") as OrgStatus,
       isOtpVerified: Boolean(row.is_otp_verified),
+      cklVerified: Boolean(row.ckl_verified),
       otp: row.org_otp,
       otpExpiresAt: row.otp_expires_at ? new Date(row.otp_expires_at) : null,
       otpFailedAttempts: row.otp_failed_attempts ?? 0,
@@ -83,6 +85,129 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     return this.findById(ownerId);
   }
 
+  async findPublicCommunities(filters?: {
+    search?: string;
+    category?: string;
+    verifiedFilter?: "all" | "verified" | "independent";
+    sort?: "popular" | "recent" | "alphabetical";
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    items: Array<Organisation & { memberCount: number; eventCount: number }>;
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+  }> {
+    await this.ensureAboutSchema();
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 24;
+    const offset = (page - 1) * limit;
+
+    let query = this.db
+      .selectFrom("organisations")
+      .selectAll()
+      .where("is_approved", "=", true);
+
+    if (filters?.category && filters.category.toLowerCase() !== "all") {
+      query = query.where(sql`lower(category)`, "=", filters.category.toLowerCase());
+    }
+
+    if (filters?.verifiedFilter === "verified") {
+      query = query.where("ckl_verified", "=", true);
+    } else if (filters?.verifiedFilter === "independent") {
+      query = query.where((eb: any) =>
+        eb.or([eb("ckl_verified", "=", false), eb("ckl_verified", "is", null)])
+      );
+    }
+
+    if (filters?.search && filters.search.trim()) {
+      const pattern = `%${filters.search.trim()}%`;
+      query = query.where((eb: any) =>
+        eb.or([
+          eb("name", "ilike", pattern),
+          eb("tagline", "ilike", pattern),
+          eb("description", "ilike", pattern),
+          eb("category", "ilike", pattern),
+          eb("location", "ilike", pattern),
+        ])
+      );
+    }
+
+    const rows = await query.execute();
+    const orgIds = rows.map((r: any) => r.id);
+
+    const memberCountMap = new Map<string, number>();
+    const eventCountMap = new Map<string, number>();
+    if (orgIds.length > 0) {
+      const [memberCounts, eventCounts] = await Promise.all([
+        this.db
+          .selectFrom("members")
+          .select(["org_id", sql<number>`count(*)`.as("count")])
+          .where("org_id", "in", orgIds)
+          .groupBy("org_id")
+          .execute()
+          .catch(() => []),
+        this.db
+          .selectFrom("events")
+          .select(["org_id", sql<number>`count(*)`.as("count")])
+          .where("org_id", "in", orgIds)
+          .where("status", "=", "published")
+          .where((eb) => eb.or([eb("visibility", "is", null), eb("visibility", "!=", "private")]))
+          .groupBy("org_id")
+          .execute()
+          .catch(() => []),
+      ]);
+      for (const c of memberCounts) {
+        if (c?.org_id) {
+          memberCountMap.set(c.org_id, Number(c.count ?? 0));
+        }
+      }
+      for (const c of eventCounts) {
+        if (c?.org_id) {
+          eventCountMap.set(c.org_id, Number(c.count ?? 0));
+        }
+      }
+    }
+
+    const enriched = rows.map((r: any) => ({
+      ...this.mapRow(r),
+      memberCount: memberCountMap.get(r.id) ?? 0,
+      eventCount: eventCountMap.get(r.id) ?? 0,
+    }));
+
+    const sort = filters?.sort ?? "popular";
+    enriched.sort((a, b) => {
+      if (sort === "alphabetical") {
+        return a.name.localeCompare(b.name);
+      }
+      if (sort === "recent") {
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      }
+      // popular
+      if (b.memberCount !== a.memberCount) {
+        return b.memberCount - a.memberCount;
+      }
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+
+    const total = enriched.length;
+    const totalPages = Math.ceil(total / limit);
+    const items = enriched.slice(offset, offset + limit);
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    };
+  }
+
   async create(data: Omit<Organisation, "id" | "createdAt" | "updatedAt">): Promise<Organisation> {
     const id = data.ownerId;
     await this.db
@@ -113,6 +238,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     if (data.email !== undefined) values.email = data.email;
     if (data.status !== undefined) values.is_approved = data.status === "approved";
     if (data.isOtpVerified !== undefined) values.is_otp_verified = data.isOtpVerified;
+    if (data.cklVerified !== undefined) values.ckl_verified = data.cklVerified;
     if (data.otp !== undefined) values.org_otp = data.otp;
     if (data.otpExpiresAt !== undefined) values.otp_expires_at = data.otpExpiresAt;
     if (data.otpFailedAttempts !== undefined) values.otp_failed_attempts = data.otpFailedAttempts;

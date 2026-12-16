@@ -49,6 +49,7 @@ import { createAuthRoutes } from "./routes/auth.routes";
 import { createEventsRoutes, createOrgEventsRoutes } from "./routes/events.routes";
 import { createRegistrationsRoutes } from "./routes/registrations.routes";
 import { createOrgRoutes } from "./routes/org.routes";
+import { createCommunitiesRoutes } from "./routes/communities.routes";
 import { createNotificationsRoutes } from "./routes/notifications.routes";
 import { createCollegeRoutes, createProfileRoutes } from "./routes/profile.routes";
 import { createPaymentsRoutes } from "./routes/payments.routes";
@@ -184,6 +185,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
   v1.route("/org/events", createOrgEventsRoutes(eventService));
   v1.route("/", createRegistrationsRoutes(registrationService));
   v1.route("/org", createOrgRoutes(orgService));
+  v1.route("/communities", createCommunitiesRoutes(orgService));
   v1.route("/notifications", createNotificationsRoutes(notificationService));
   v1.route("/profile", createProfileRoutes(profileService));
   v1.route("/colleges", createCollegeRoutes(profileService));
