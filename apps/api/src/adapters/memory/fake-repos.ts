@@ -7,6 +7,8 @@ import {
   MerchantSettings,
   Notification,
   NotificationType,
+  OrgMemberInvite,
+  OrgMemberInviteStatus,
   Organisation,
   PaginatedResult,
   PaginationOptions,
@@ -24,6 +26,7 @@ import {
   EventRepo,
   MemberRepo,
   NotificationRepo,
+  OrgInviteRepo,
   OrganisationRepo,
   PaymentRepo,
   ProfileRepo,
@@ -637,6 +640,48 @@ export class MemoryMemberRepo implements MemberRepo {
   }
 }
 
+export class MemoryOrgInviteRepo implements OrgInviteRepo {
+  invites: Map<string, OrgMemberInvite> = new Map();
+
+  async findById(id: string): Promise<OrgMemberInvite | null> {
+    return this.invites.get(id) ?? null;
+  }
+
+  async findPendingByOrgAndUser(orgId: string, userId: string): Promise<OrgMemberInvite | null> {
+    for (const inv of this.invites.values()) {
+      if (inv.orgId === orgId && inv.userId === userId && inv.status === "pending") {
+        return inv;
+      }
+    }
+    return null;
+  }
+
+  async findByOrg(orgId: string, status?: OrgMemberInviteStatus): Promise<OrgMemberInvite[]> {
+    return Array.from(this.invites.values())
+      .filter((inv) => inv.orgId === orgId && (!status || inv.status === status))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async create(data: Omit<OrgMemberInvite, "id" | "createdAt" | "respondedAt">): Promise<OrgMemberInvite> {
+    const id = crypto.randomUUID();
+    const inv: OrgMemberInvite = { ...data, id, createdAt: new Date(), respondedAt: null };
+    this.invites.set(id, inv);
+    return inv;
+  }
+
+  async updateStatus(id: string, status: OrgMemberInviteStatus): Promise<OrgMemberInvite> {
+    const inv = this.invites.get(id);
+    if (!inv) throw new Error("Invite not found");
+    inv.status = status;
+    inv.respondedAt = new Date();
+    return inv;
+  }
+
+  async delete(id: string): Promise<void> {
+    this.invites.delete(id);
+  }
+}
+
 export class MemoryNotificationRepo implements NotificationRepo {
   notifications: Map<string, Notification> = new Map();
 
@@ -651,8 +696,8 @@ export class MemoryNotificationRepo implements NotificationRepo {
   ): Promise<PaginatedResult<Notification>> {
     let list = Array.from(this.notifications.values()).filter((n) => n.userId === userId);
     if (filters?.type) list = list.filter((n) => n.type === filters.type);
-    else if (filters?.filter === "invites") list = list.filter((n) => n.type === "team_invite");
-    else if (filters?.filter === "general") list = list.filter((n) => n.type !== "team_invite");
+    else if (filters?.filter === "invites") list = list.filter((n) => n.type === "team_invite" || n.type === "org_invite");
+    else if (filters?.filter === "general") list = list.filter((n) => n.type !== "team_invite" && n.type !== "org_invite");
 
     const total = list.length;
     const page = pagination?.page ?? 1;
@@ -729,6 +774,32 @@ export class MemoryNotificationRepo implements NotificationRepo {
     return count;
   }
 
+  async deleteByInviteId(inviteId: string): Promise<number> {
+    let count = 0;
+    for (const [id, n] of this.notifications.entries()) {
+      if (n.inviteId === inviteId) {
+        this.notifications.delete(id);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  async markReadByInviteId(
+    inviteId: string,
+    userId: string,
+    inviteStatus?: "pending" | "approved" | "rejected"
+  ): Promise<void> {
+    for (const n of this.notifications.values()) {
+      if (n.inviteId === inviteId && n.userId === userId) {
+        n.isRead = true;
+        if (inviteStatus) {
+          n.inviteStatus = inviteStatus;
+        }
+      }
+    }
+  }
+
   async countUnread(userId: string): Promise<number> {
     return Array.from(this.notifications.values()).filter((n) => n.userId === userId && !n.isRead).length;
   }
@@ -745,6 +816,14 @@ export class MemoryProfileRepo implements ProfileRepo {
     const trimmed = cklId.trim().toLowerCase();
     for (const p of this.profiles.values()) {
       if (p.cklId && p.cklId.trim().toLowerCase() === trimmed) return p;
+    }
+    return null;
+  }
+
+  async findByEmail(email: string): Promise<Profile | null> {
+    const trimmed = email.trim().toLowerCase();
+    for (const p of this.profiles.values()) {
+      if (p.email && p.email.trim().toLowerCase() === trimmed) return p;
     }
     return null;
   }

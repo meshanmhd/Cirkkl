@@ -188,6 +188,18 @@ export interface MembersTable {
   created_at: Generated<Date>;
 }
 
+export interface OrgMemberInvitesTable {
+  id: string;
+  org_id: string;
+  user_id: string;
+  invited_by: string | null;
+  role: string;
+  department: string | null;
+  status: string;
+  created_at: Generated<Date>;
+  responded_at: Date | null;
+}
+
 export interface NotificationsTable {
   id: string;
   user_id: string;
@@ -198,6 +210,8 @@ export interface NotificationsTable {
   read?: boolean | null;
   event_id: string | null;
   team_id: string | null;
+  org_id?: string | null;
+  invite_id?: string | null;
   sender_id: string | null;
   created_at: Generated<Date>;
 }
@@ -248,6 +262,7 @@ export interface Database {
   team_members: TeamMembersTable;
   event_roles: EventRolesTable;
   members: MembersTable;
+  org_member_invites: OrgMemberInvitesTable;
   notifications: NotificationsTable;
   payments: PaymentsTable;
   merchant_settings: MerchantSettingsTable;

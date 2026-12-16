@@ -2125,5 +2125,149 @@ describe("API Service Layer Tests", () => {
       expect(updated.about.mission).toBe("Empower students to learn by building.");
     });
   });
+
+  describe("organisation member invites", () => {
+    it("looks up user by CKL ID or email, sends invite notification, prevents duplicates/unauthorized accept, and adds member on accept", async () => {
+      const { app, ports } = container;
+
+      const orgOwnerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      const aliceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+      const bobId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+      await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "IEDC Tech Club",
+        email: "iedc@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      await ports.profileRepo.create({
+        userId: aliceId,
+        email: "alice@campus.edu",
+        fullName: "Alice Johnson",
+        cklId: "CKL-9102",
+        college: "CET",
+        branch: "CSE",
+        isProfileCompleted: true,
+      });
+
+      await ports.profileRepo.create({
+        userId: bobId,
+        email: "bob@campus.edu",
+        fullName: "Bob Kumar",
+        cklId: "CKL-9103",
+        college: "CET",
+        branch: "ECE",
+        isProfileCompleted: true,
+      });
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "invite-org-token") return { userId: orgOwnerId, email: "iedc@campus.edu" };
+        if (token === "alice-token") return { userId: aliceId, email: "alice@campus.edu" };
+        if (token === "bob-token") return { userId: bobId, email: "bob@campus.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // Lookup by CKL ID
+      const lookupRes = await app.request("/api/v1/org/members/lookup?identifier=CKL-9102", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect(lookupRes.status).toBe(200);
+      const lookupJson = await lookupRes.json();
+      expect(lookupJson.found).toBe(true);
+      expect(lookupJson.candidate.name).toBe("Alice Johnson");
+      expect(lookupJson.candidate.cklId).toBe("CKL-9102");
+
+      // Lookup by Email
+      const emailLookupRes = await app.request("/api/v1/org/members/lookup?identifier=bob@campus.edu", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect((await emailLookupRes.json()).candidate.userId).toBe(bobId);
+
+      // Invite Alice by CKL ID
+      const inviteRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "CKL-9102", role: "lead", department: "CSE" }),
+      });
+      expect(inviteRes.status).toBe(201);
+      const { invite } = await inviteRes.json();
+      expect(invite.userId).toBe(aliceId);
+      expect(invite.role).toBe("lead");
+      expect(invite.status).toBe("pending");
+
+      // Duplicate pending invite is rejected
+      const dupRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "CKL-9102", role: "member" }),
+      });
+      expect(dupRes.status).toBe(409);
+
+      // Alice sees the org_invite notification in Invites filter
+      const notifRes = await app.request("/api/v1/notifications?filter=invites", {
+        headers: { Authorization: "Bearer alice-token" },
+      });
+      expect(notifRes.status).toBe(200);
+      const notifList = await notifRes.json();
+      expect(notifList.items).toHaveLength(1);
+      expect(notifList.items[0].type).toBe("org_invite");
+      expect(notifList.items[0].orgId).toBe(orgOwnerId);
+      expect(notifList.items[0].orgName).toBe("IEDC Tech Club");
+      expect(notifList.items[0].inviteId).toBe(invite.id);
+
+      // Bob cannot accept Alice's invite
+      const wrongUserAccept = await app.request(`/api/v1/org/invites/${invite.id}/accept`, {
+        method: "POST",
+        headers: { Authorization: "Bearer bob-token" },
+      });
+      expect(wrongUserAccept.status).toBe(403);
+
+      // Alice accepts invite and joins organisation
+      const acceptRes = await app.request(`/api/v1/org/invites/${invite.id}/accept`, {
+        method: "POST",
+        headers: { Authorization: "Bearer alice-token" },
+      });
+      expect(acceptRes.status).toBe(200);
+      const acceptData = await acceptRes.json();
+      expect(acceptData.success).toBe(true);
+      expect(acceptData.orgId).toBe(orgOwnerId);
+
+      // Alice now appears in org members list
+      const membersRes = await app.request("/api/v1/org/members", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      const membersJson = await membersRes.json();
+      expect(membersJson.items).toHaveLength(1);
+      expect(membersJson.items[0].userId).toBe(aliceId);
+      expect(membersJson.items[0].role).toBe("lead");
+      expect(membersJson.items[0].cklId).toBe("CKL-9102");
+
+      // Invite Bob, then Bob rejects
+      const inviteBobRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "bob@campus.edu", role: "member" }),
+      });
+      expect(inviteBobRes.status).toBe(201);
+      const bobInvite = (await inviteBobRes.json()).invite;
+
+      const declineRes = await app.request(`/api/v1/org/invites/${bobInvite.id}/decline`, {
+        method: "POST",
+        headers: { Authorization: "Bearer bob-token" },
+      });
+      expect(declineRes.status).toBe(200);
+
+      // Bob did not join members list
+      const membersAfterDecline = await (
+        await app.request("/api/v1/org/members", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(membersAfterDecline.items).toHaveLength(1);
+    });
+  });
 });
 

@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth/context";
-import { 
-  Loader2, Check, X, Users, Search, 
-  AlertCircle, Ticket, Trash2, Calendar, RefreshCw
+import {
+  Loader2, Check, X, Users, Search,
+  AlertCircle, Ticket, Trash2, Calendar, RefreshCw, Building2, ArrowUpRight
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -31,6 +31,7 @@ export default function NotificationsPage() {
   const [notLoggedIn, setNotLoggedIn] = useState(false);
   const [inviteToAccept, setInviteToAccept] = useState<NotificationItem | null>(null);
   const [inviteToReject, setInviteToReject] = useState<NotificationItem | null>(null);
+  const [activeOrgInvite, setActiveOrgInvite] = useState<NotificationItem | null>(null);
 
   const loadNotifications = async () => {
     if (!user) {
@@ -96,8 +97,10 @@ export default function NotificationsPage() {
   const markAllAsRead = async () => {
     try {
       await api.notifications.markAllRead();
-      setNotifications(prev => prev.map(n => 
-        (n.type === 'team_invite' && (!n.inviteStatus || n.inviteStatus === 'pending')) ? n : { ...n, isRead: true }
+      setNotifications(prev => prev.map(n =>
+        ((n.type === 'team_invite' || n.type === 'org_invite') && (!n.inviteStatus || n.inviteStatus === 'pending'))
+          ? n
+          : { ...n, isRead: true }
       ));
     } catch (error) {
       console.error(error);
@@ -113,8 +116,32 @@ export default function NotificationsPage() {
     }
   };
 
+  const handleAcceptOrgInvite = async (notif: NotificationItem) => {
+    if (!notif.inviteId) return;
+    setProcessingId(notif.id);
+    try {
+      const res = await api.org.acceptInvite(notif.inviteId);
+      await api.notifications.markRead(notif.id);
+      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, inviteStatus: 'approved', isRead: true } : n));
+      setSuccessDialogMessage(`You have joined ${res.orgName} as ${res.role}.`);
+      setSuccessDialogOpen(true);
+    } catch (err) {
+      alert("Failed to join organisation: " + getErrorMessage(err));
+    } finally {
+      setProcessingId(null);
+      setInviteToAccept(null);
+      setActiveOrgInvite(null);
+    }
+  };
+
   const confirmAccept = async () => {
-    if (!inviteToAccept?.teamId || !inviteToAccept.eventId) return;
+    if (!inviteToAccept) return;
+    if (inviteToAccept.type === "org_invite") {
+      await handleAcceptOrgInvite(inviteToAccept);
+      return;
+    }
+
+    if (!inviteToAccept.teamId || !inviteToAccept.eventId) return;
     const { id, teamId, eventId, teamName, message } = inviteToAccept;
     setProcessingId(id);
     try {
@@ -133,7 +160,26 @@ export default function NotificationsPage() {
   };
 
   const confirmDecline = async () => {
-    if (!inviteToReject?.teamId || !inviteToReject.eventId) return;
+    if (!inviteToReject) return;
+    if (inviteToReject.type === "org_invite") {
+      if (!inviteToReject.inviteId) return;
+      const { id, inviteId } = inviteToReject;
+      setProcessingId(id);
+      try {
+        await api.org.declineInvite(inviteId);
+        await api.notifications.markRead(id);
+        setNotifications(prev => prev.map(n => n.id === id ? { ...n, inviteStatus: 'rejected', isRead: true } : n));
+      } catch (err) {
+        alert("Failed to reject invite: " + getErrorMessage(err));
+      } finally {
+        setProcessingId(null);
+        setInviteToReject(null);
+        setActiveOrgInvite(null);
+      }
+      return;
+    }
+
+    if (!inviteToReject.teamId || !inviteToReject.eventId) return;
     const { id, teamId, eventId } = inviteToReject;
     setProcessingId(id);
     try {
@@ -169,6 +215,26 @@ export default function NotificationsPage() {
         desc: n.message || `${n.senderName || 'Someone'} invited you to join ${teamName} for the event ${eventTitle}.`
       };
     }
+    if (n.type === 'org_invite') {
+      const orgName = n.orgName || "an organisation";
+      const roleName = n.inviteRole || "member";
+      if (n.inviteStatus === 'approved') {
+        return {
+          title: `Joined ${orgName}`,
+          desc: `You joined ${orgName} as ${roleName}.`
+        };
+      }
+      if (n.inviteStatus === 'rejected') {
+        return {
+          title: "Organisation Invite Declined",
+          desc: `You declined the invite to join ${orgName}.`
+        };
+      }
+      return {
+        title: n.title || `Invite to join ${orgName}`,
+        desc: n.message || `${orgName} invited you to join as ${roleName}.`
+      };
+    }
     return {
       title: n.title,
       desc: n.message
@@ -179,6 +245,8 @@ export default function NotificationsPage() {
     switch(type) {
       case 'team_invite':
         return { icon: Users, text: "Team Invite", color: "text-[#111111]" };
+      case 'org_invite':
+        return { icon: Building2, text: "Org Invite", color: "text-[#111111]" };
       case 'registration_approved':
       case 'registration_rejected':
         return { icon: Ticket, text: "Registration", color: "text-[#111111]" };
@@ -190,8 +258,9 @@ export default function NotificationsPage() {
   };
 
   const filtered = notifications.filter(n => {
-    if (activeTab === "invites" && n.type !== 'team_invite') return false;
-    if (activeTab === "general" && n.type === 'team_invite') return false;
+    const isInvite = n.type === 'team_invite' || n.type === 'org_invite';
+    if (activeTab === "invites" && !isInvite) return false;
+    if (activeTab === "general" && isInvite) return false;
     if (searchQuery) {
        const search = searchQuery.toLowerCase();
        const { title, desc } = getTitleDesc(n);
@@ -274,9 +343,17 @@ export default function NotificationsPage() {
               const { title, desc } = getTitleDesc(notif);
               const badge = getBadgeInfo(notif.type);
               return (
-                <div 
-                  key={notif.id} 
-                  onClick={() => { if (!notif.isRead && notif.type !== 'team_invite') markSingleAsRead(notif.id); }}
+                <div
+                  key={notif.id}
+                  onClick={() => {
+                    if (notif.type === 'org_invite' && (!notif.inviteStatus || notif.inviteStatus === 'pending') && !notif.isRead) {
+                      setActiveOrgInvite(notif);
+                      return;
+                    }
+                    if (!notif.isRead && notif.type !== 'team_invite' && notif.type !== 'org_invite') {
+                      markSingleAsRead(notif.id);
+                    }
+                  }}
                   className={`flex items-center justify-between py-4 border-b border-[#E5E5EA] group -mx-4 px-4 transition-colors rounded-xl cursor-pointer ${
                     !notif.isRead ? 'bg-[#cfe467]/10 hover:bg-[#cfe467]/20' : 'hover:bg-[#F9F9F9]'
                   }`}
@@ -301,6 +378,37 @@ export default function NotificationsPage() {
                     <span className="text-[13px] text-[#6E6E73] min-w-[120px] text-right shrink-0">
                       {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
                     </span>
+
+                    {notif.type === 'org_invite' && (!notif.inviteStatus || notif.inviteStatus === 'pending') && !notif.isRead && (
+                      <div className="flex items-center gap-2">
+                        {notif.orgId && (
+                          <Link
+                            href={`/organisations/${notif.orgId}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 text-[13px] font-medium text-[#111111] bg-white hover:bg-[#F5F5F7] border border-[#E5E5EA] rounded-md transition-colors"
+                          >
+                            View Org
+                            <ArrowUpRight size={12} className="text-[#6E6E73]" />
+                          </Link>
+                        )}
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setInviteToReject(notif); }}
+                          disabled={processingId === notif.id}
+                          className="px-3.5 py-1.5 text-[13px] font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-[#E5E5EA] rounded-md transition-colors flex items-center disabled:opacity-50"
+                        >
+                          <X size={12} className="mr-1.5" />
+                          Reject
+                        </button>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setActiveOrgInvite(notif); }}
+                          disabled={processingId === notif.id}
+                          className="px-3.5 py-1.5 text-[13px] font-medium text-[#111111] bg-[#cfe467] hover:bg-[#b8cc58] border border-[#E5E5EA] rounded-md transition-colors flex items-center disabled:opacity-50"
+                        >
+                          <Check size={12} className="mr-1.5" />
+                          Join
+                        </button>
+                      </div>
+                    )}
 
                     {notif.type === 'team_invite' && (!notif.inviteStatus || notif.inviteStatus === 'pending') && !notif.isRead && (
                       <div className="hidden sm:flex items-center gap-2">
@@ -356,7 +464,17 @@ export default function NotificationsPage() {
             <div>
               <DialogTitle className="text-[17px] font-bold text-[#111111]">Reject Invite?</DialogTitle>
               <p className="text-[13px] text-[#6E6E73] mt-2">
-                Are you sure you want to reject the invite to join the team <span className="font-semibold text-[#111111]">{inviteToReject?.teamName || inviteToReject?.message.match(/join team (.+?) for/)?.[1] || "the team"}</span>?
+                {inviteToReject?.type === "org_invite" ? (
+                  <>
+                    Are you sure you want to reject the invite to join{" "}
+                    <span className="font-semibold text-[#111111]">{inviteToReject.orgName || "this organisation"}</span>?
+                  </>
+                ) : (
+                  <>
+                    Are you sure you want to reject the invite to join the team{" "}
+                    <span className="font-semibold text-[#111111]">{inviteToReject?.teamName || inviteToReject?.message.match(/join team (.+?) for/)?.[1] || "the team"}</span>?
+                  </>
+                )}
               </p>
             </div>
             <div className="flex gap-3 w-full mt-2">
@@ -399,6 +517,65 @@ export default function NotificationsPage() {
                 className="flex-1 px-4 py-2.5 bg-[#cfe467] text-[#111111] rounded-[10px] text-[13px] font-semibold hover:bg-[#b8cc58] transition-colors"
               >
                 Accept
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Organisation Invite Popup Dialog (View Org, Reject, Join) */}
+        <Dialog open={!!activeOrgInvite} onOpenChange={(open) => !open && setActiveOrgInvite(null)}>
+          <DialogContent showCloseButton={false} className="max-w-sm rounded-[24px] p-6 overflow-hidden shadow-xl border border-[#E5E5EA] bg-white text-center flex flex-col items-center gap-4">
+            <div className="w-14 h-14 rounded-full bg-[#F5F5F7] border border-[#E5E5EA] flex items-center justify-center overflow-hidden shrink-0">
+              {activeOrgInvite?.orgLogoUrl ? (
+                <img src={activeOrgInvite.orgLogoUrl} alt={activeOrgInvite.orgName || "Organisation"} className="w-full h-full object-cover" />
+              ) : (
+                <Building2 size={22} className="text-[#6E6E73]" />
+              )}
+            </div>
+            <div>
+              <DialogTitle className="text-[17px] font-bold text-[#111111]">
+                {activeOrgInvite?.orgName || "Organisation Invite"}
+              </DialogTitle>
+              <p className="text-[13px] text-[#6E6E73] mt-1.5 leading-relaxed">
+                You have been invited to join as{" "}
+                <span className="font-semibold text-[#111111] capitalize">
+                  {activeOrgInvite?.inviteRole || "member"}
+                </span>.
+              </p>
+            </div>
+
+            {activeOrgInvite?.orgId && (
+              <Link
+                href={`/organisations/${activeOrgInvite.orgId}`}
+                onClick={() => setActiveOrgInvite(null)}
+                className="w-full px-4 py-2.5 bg-[#F7F7F8] hover:bg-[#EFEFF2] border border-[#E5E5EA] rounded-[10px] text-[13px] font-semibold text-[#111111] inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                View Organisation Page
+                <ArrowUpRight size={13} className="text-[#6E6E73]" />
+              </Link>
+            )}
+
+            <div className="flex gap-3 w-full">
+              <button
+                type="button"
+                disabled={processingId === activeOrgInvite?.id}
+                onClick={() => {
+                  const target = activeOrgInvite;
+                  setActiveOrgInvite(null);
+                  if (target) setInviteToReject(target);
+                }}
+                className="flex-1 px-4 py-2.5 bg-white border border-[#E5E5EA] rounded-[10px] text-[13px] font-semibold text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                disabled={processingId === activeOrgInvite?.id}
+                onClick={() => activeOrgInvite && handleAcceptOrgInvite(activeOrgInvite)}
+                className="flex-1 px-4 py-2.5 bg-[#cfe467] text-[#111111] rounded-[10px] text-[13px] font-semibold hover:bg-[#b8cc58] transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              >
+                {processingId === activeOrgInvite?.id ? <Loader2 size={14} className="animate-spin" /> : null}
+                Join
               </button>
             </div>
           </DialogContent>

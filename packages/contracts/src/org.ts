@@ -270,6 +270,99 @@ export const UpdateMemberRoleOutputSchema = z.object({
 });
 export type UpdateMemberRoleOutput = z.infer<typeof UpdateMemberRoleOutputSchema>;
 
+export const OrgMemberInviteRoleSchema = z.enum(["ceo", "lead", "co-lead", "member"]);
+export type OrgMemberInviteRole = z.infer<typeof OrgMemberInviteRoleSchema>;
+
+export const OrgMemberInviteStatusSchema = z.enum(["pending", "approved", "rejected"]);
+export type OrgMemberInviteStatus = z.infer<typeof OrgMemberInviteStatusSchema>;
+
+export const LookupMemberCandidateInputSchema = z.object({
+  identifier: z.string().trim().min(1),
+});
+export type LookupMemberCandidateInput = z.infer<typeof LookupMemberCandidateInputSchema>;
+
+export const MemberInviteCandidateSchema = z.object({
+  userId: z.string().uuid(),
+  name: z.string(),
+  email: z.string(),
+  cklId: z.string().nullable().optional(),
+  college: z.string().nullable().optional(),
+  department: z.string().nullable().optional(),
+  avatarUrl: z.string().nullable().optional(),
+  alreadyMember: z.boolean(),
+  invitePending: z.boolean(),
+});
+export type MemberInviteCandidate = z.infer<typeof MemberInviteCandidateSchema>;
+
+export const LookupMemberCandidateOutputSchema = z.object({
+  found: z.boolean(),
+  candidate: MemberInviteCandidateSchema.nullable(),
+});
+export type LookupMemberCandidateOutput = z.infer<typeof LookupMemberCandidateOutputSchema>;
+
+export const InviteOrgMemberInputSchema = z.object({
+  identifier: z.string().trim().min(1),
+  role: OrgMemberInviteRoleSchema.default("member"),
+  department: z.string().trim().max(80).nullable().optional(),
+});
+export type InviteOrgMemberInput = z.infer<typeof InviteOrgMemberInputSchema>;
+
+export const OrgMemberInviteItemSchema = z.object({
+  id: z.string().uuid(),
+  orgId: z.string().uuid(),
+  userId: z.string().uuid(),
+  name: z.string(),
+  email: z.string(),
+  cklId: z.string().nullable().optional(),
+  avatarUrl: z.string().nullable().optional(),
+  role: z.string(),
+  department: z.string().nullable().optional(),
+  status: OrgMemberInviteStatusSchema,
+  createdAt: z.string(),
+});
+export type OrgMemberInviteItem = z.infer<typeof OrgMemberInviteItemSchema>;
+
+export const InviteOrgMemberOutputSchema = z.object({
+  invite: OrgMemberInviteItemSchema,
+});
+export type InviteOrgMemberOutput = z.infer<typeof InviteOrgMemberOutputSchema>;
+
+export const ListOrgMemberInvitesInputSchema = z.object({});
+export type ListOrgMemberInvitesInput = z.infer<typeof ListOrgMemberInvitesInputSchema>;
+
+export const ListOrgMemberInvitesOutputSchema = z.object({
+  items: z.array(OrgMemberInviteItemSchema),
+});
+export type ListOrgMemberInvitesOutput = z.infer<typeof ListOrgMemberInvitesOutputSchema>;
+
+export const CancelOrgMemberInviteInputSchema = z.object({
+  inviteId: z.string().uuid(),
+});
+export type CancelOrgMemberInviteInput = z.infer<typeof CancelOrgMemberInviteInputSchema>;
+
+export const CancelOrgMemberInviteOutputSchema = z.object({
+  success: z.boolean(),
+});
+export type CancelOrgMemberInviteOutput = z.infer<typeof CancelOrgMemberInviteOutputSchema>;
+
+export const RespondOrgInviteInputSchema = z.object({
+  inviteId: z.string().uuid(),
+});
+export type RespondOrgInviteInput = z.infer<typeof RespondOrgInviteInputSchema>;
+
+export const AcceptOrgInviteOutputSchema = z.object({
+  success: z.boolean(),
+  orgId: z.string().uuid(),
+  orgName: z.string(),
+  role: z.string(),
+});
+export type AcceptOrgInviteOutput = z.infer<typeof AcceptOrgInviteOutputSchema>;
+
+export const DeclineOrgInviteOutputSchema = z.object({
+  success: z.boolean(),
+});
+export type DeclineOrgInviteOutput = z.infer<typeof DeclineOrgInviteOutputSchema>;
+
 export const ScanAttendanceInputSchema = z.object({
   eventId: z.string().uuid(),
   ticketCode: z.string(),
@@ -443,5 +536,83 @@ export const updateOrgAboutOperation: Operation<typeof UpdateOrgAboutInputSchema
   auth: "org",
   input: UpdateOrgAboutInputSchema,
   output: UpdateOrgAboutOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
+};
+
+export const lookupMemberCandidateOperation: Operation<
+  typeof LookupMemberCandidateInputSchema,
+  typeof LookupMemberCandidateOutputSchema
+> = {
+  name: "org.lookupMemberCandidate",
+  method: "GET",
+  path: "/api/v1/org/members/lookup",
+  auth: "org",
+  input: LookupMemberCandidateInputSchema,
+  output: LookupMemberCandidateOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "INTERNAL_SERVER_ERROR"],
+};
+
+export const inviteOrgMemberOperation: Operation<
+  typeof InviteOrgMemberInputSchema,
+  typeof InviteOrgMemberOutputSchema
+> = {
+  name: "org.inviteMember",
+  method: "POST",
+  path: "/api/v1/org/members/invite",
+  auth: "org",
+  input: InviteOrgMemberInputSchema,
+  output: InviteOrgMemberOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "INTERNAL_SERVER_ERROR"],
+};
+
+export const listOrgMemberInvitesOperation: Operation<
+  typeof ListOrgMemberInvitesInputSchema,
+  typeof ListOrgMemberInvitesOutputSchema
+> = {
+  name: "org.listMemberInvites",
+  method: "GET",
+  path: "/api/v1/org/members/invites",
+  auth: "org",
+  input: ListOrgMemberInvitesInputSchema,
+  output: ListOrgMemberInvitesOutputSchema,
+  errorCodes: ["UNAUTHORIZED", "FORBIDDEN", "INTERNAL_SERVER_ERROR"],
+};
+
+export const cancelOrgMemberInviteOperation: Operation<
+  typeof CancelOrgMemberInviteInputSchema,
+  typeof CancelOrgMemberInviteOutputSchema
+> = {
+  name: "org.cancelMemberInvite",
+  method: "DELETE",
+  path: "/api/v1/org/members/invites/:inviteId",
+  auth: "org",
+  input: CancelOrgMemberInviteInputSchema,
+  output: CancelOrgMemberInviteOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
+};
+
+export const acceptOrgInviteOperation: Operation<
+  typeof RespondOrgInviteInputSchema,
+  typeof AcceptOrgInviteOutputSchema
+> = {
+  name: "org.acceptInvite",
+  method: "POST",
+  path: "/api/v1/org/invites/:inviteId/accept",
+  auth: "user",
+  input: RespondOrgInviteInputSchema,
+  output: AcceptOrgInviteOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
+};
+
+export const declineOrgInviteOperation: Operation<
+  typeof RespondOrgInviteInputSchema,
+  typeof DeclineOrgInviteOutputSchema
+> = {
+  name: "org.declineInvite",
+  method: "POST",
+  path: "/api/v1/org/invites/:inviteId/decline",
+  auth: "user",
+  input: RespondOrgInviteInputSchema,
+  output: DeclineOrgInviteOutputSchema,
   errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
 };

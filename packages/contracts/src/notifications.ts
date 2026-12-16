@@ -3,6 +3,7 @@ import { Operation, PaginationMetaSchema, PaginationQuerySchema } from "./common
 
 export const NotificationTypeSchema = z.enum([
   "team_invite",
+  "org_invite",
   "registration_approved",
   "registration_rejected",
   "general",
@@ -20,6 +21,11 @@ export const NotificationItemSchema = z.object({
   eventTitle: z.string().nullable().optional(),
   teamId: z.string().uuid().nullable().optional(),
   teamName: z.string().nullable().optional(),
+  orgId: z.string().uuid().nullable().optional(),
+  orgName: z.string().nullable().optional(),
+  orgLogoUrl: z.string().nullable().optional(),
+  inviteId: z.string().uuid().nullable().optional(),
+  inviteRole: z.string().nullable().optional(),
   senderId: z.string().uuid().nullable().optional(),
   senderName: z.string().nullable().optional(),
   inviteStatus: z.enum(["pending", "approved", "rejected"]).nullable().optional(),

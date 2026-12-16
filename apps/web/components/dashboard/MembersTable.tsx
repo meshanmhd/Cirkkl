@@ -2,8 +2,14 @@
 
 import { useState, useMemo } from "react";
 import { updateMemberRole } from "@/app/actions/members";
-import { Search, MoreHorizontal, UserCheck, Shield, Users, Crown } from "lucide-react";
+import { api, getErrorMessage, MemberInviteCandidate, OrgMemberInviteItem } from "@/lib/api";
+import { Search, MoreHorizontal, UserCheck, Users, Loader2, Check, X, Mail, Clock } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,35 +29,6 @@ type MemberRow = {
   department: string | null;
 };
 
-const ROLE_TABS = ["All Members", "Lead", "Co-Lead", "Member"] as const;
-type RoleTab = (typeof ROLE_TABS)[number];
-
-function getRoleConfig(role: string | null) {
-  switch (role?.toLowerCase()) {
-    case "lead":
-      return {
-        label: "Lead",
-        bg: "#F0FFF4",
-        color: "#34C759",
-        icon: Crown,
-      };
-    case "co-lead":
-      return {
-        label: "Co-Lead",
-        bg: "#EBF5FF",
-        color: "#007AFF",
-        icon: Shield,
-      };
-    default:
-      return {
-        label: "Member",
-        bg: "#F5F5F7",
-        color: "#6E6E73",
-        icon: Users,
-      };
-  }
-}
-
 function getInitials(name: string | null) {
   if (!name) return "M";
   return name
@@ -70,6 +47,7 @@ function formatDate(dateStr: string | null) {
 
 interface MembersTableProps {
   members: MemberRow[];
+  initialInvites?: OrgMemberInviteItem[];
 }
 
 const DEPARTMENTS = [
@@ -87,9 +65,16 @@ const DEPARTMENTS = [
 ];
 
 const ROLES = ["All Roles", "CEO", "Lead", "Co-Lead", "Member"];
+const INVITE_ROLES = [
+  { value: "member", label: "Member" },
+  { value: "co-lead", label: "Co-Lead" },
+  { value: "lead", label: "Lead" },
+  { value: "ceo", label: "CEO" },
+] as const;
 
-export function MembersTable({ members: initialMembers }: MembersTableProps) {
+export function MembersTable({ members: initialMembers, initialInvites = [] }: MembersTableProps) {
   const [members, setMembers] = useState<MemberRow[]>(initialMembers);
+  const [invites, setInvites] = useState<OrgMemberInviteItem[]>(initialInvites);
   const [search, setSearch] = useState("");
   const [activeDepartment, setActiveDepartment] = useState("All Departments");
   const [activeRole, setActiveRole] = useState("All Roles");
@@ -99,13 +84,95 @@ export function MembersTable({ members: initialMembers }: MembersTableProps) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [identifier, setIdentifier] = useState("");
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState("");
+  const [candidate, setCandidate] = useState<MemberInviteCandidate | null>(null);
+  const [inviteRole, setInviteRole] = useState<"ceo" | "lead" | "co-lead" | "member">("member");
+  const [inviteDept, setInviteDept] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [inviteSuccess, setInviteSuccess] = useState("");
+  const [cancellingInviteId, setCancellingInviteId] = useState<string | null>(null);
+
+  const resetInviteModal = () => {
+    setIdentifier("");
+    setLookupLoading(false);
+    setLookupError("");
+    setCandidate(null);
+    setInviteRole("member");
+    setInviteDept("");
+  };
+
+  const handleLookup = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmed = identifier.trim();
+    if (!trimmed) {
+      setLookupError("Enter a user's CKL ID or email address.");
+      return;
+    }
+
+    setLookupLoading(true);
+    setLookupError("");
+    setCandidate(null);
+    try {
+      const res = await api.org.lookupMemberCandidate(trimmed);
+      if (!res.found || !res.candidate) {
+        setLookupError("No user found matching that CKL ID or email.");
+        return;
+      }
+      setCandidate(res.candidate);
+      setInviteDept(res.candidate.department || "");
+    } catch (err) {
+      setLookupError(getErrorMessage(err, "Failed to search for user."));
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
+  const handleSendInvite = async () => {
+    if (!candidate || candidate.alreadyMember || candidate.invitePending) return;
+    setInviting(true);
+    setLookupError("");
+    try {
+      const res = await api.org.inviteMember({
+        identifier: candidate.cklId || candidate.email || identifier.trim(),
+        role: inviteRole,
+        department: inviteDept.trim() || null,
+      });
+      setInvites((prev) => [res.invite, ...prev]);
+      setInviteSuccess(`Invite sent to ${res.invite.name}.`);
+      setInviteOpen(false);
+      resetInviteModal();
+      setTimeout(() => setInviteSuccess(""), 3500);
+    } catch (err) {
+      setLookupError(getErrorMessage(err, "Failed to send invite."));
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  const handleCancelInvite = async (inviteId: string) => {
+    setCancellingInviteId(inviteId);
+    try {
+      await api.org.cancelMemberInvite(inviteId);
+      setInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
+    } catch (err) {
+      setSaveError(getErrorMessage(err, "Failed to cancel invite."));
+    } finally {
+      setCancellingInviteId(null);
+    }
+  };
+
   const filtered = useMemo(() => {
     return members.filter((m) => {
+      const q = search.toLowerCase();
       const matchesSearch =
         !search ||
-        (m.full_name?.toLowerCase().includes(search.toLowerCase()) ?? false) ||
-        (m.email?.toLowerCase().includes(search.toLowerCase()) ?? false) ||
-        (m.department?.toLowerCase().includes(search.toLowerCase()) ?? false);
+        (m.full_name?.toLowerCase().includes(q) ?? false) ||
+        (m.email?.toLowerCase().includes(q) ?? false) ||
+        (m.department?.toLowerCase().includes(q) ?? false) ||
+        (m.ckl_id?.toLowerCase().includes(q) ?? false);
 
       const matchesDept =
         activeDepartment === "All Departments" || m.department === activeDepartment;
@@ -118,22 +185,46 @@ export function MembersTable({ members: initialMembers }: MembersTableProps) {
   }, [members, search, activeDepartment, activeRole]);
 
   return (
-    <div className="bg-white rounded-[16px] border border-[#E5E5EA] overflow-hidden">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E5EA] gap-4 flex-wrap">
-        <div className="relative">
-          <Search
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9E9EA7] pointer-events-none"
-            style={{ width: "14px", height: "14px" }}
-            strokeWidth={2}
-          />
-          <input
-            type="text"
-            placeholder="Search by name or department..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 pr-4 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] outline-none focus:border-[#cfe467] focus:ring-1 focus:ring-[#cfe467] transition-all duration-200 w-[280px]"
-          />
-        </div>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {inviteSuccess ? (
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#cfe467]/25 border border-[#cfe467]/60 text-[13px] font-medium text-[#111111]">
+            <Check size={14} />
+            <span>{inviteSuccess}</span>
+          </div>
+        ) : (
+          <div />
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            resetInviteModal();
+            setInviteOpen(true);
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-[14px] font-semibold text-[#111111] transition-all duration-200 hover:opacity-90 active:scale-[0.98]"
+          style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+        >
+          <Users style={{ width: "16px", height: "16px" }} strokeWidth={2.5} />
+          Invite Member
+        </button>
+      </div>
+
+      <div className="bg-white rounded-[16px] border border-[#E5E5EA] overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E5EA] gap-4 flex-wrap">
+          <div className="relative">
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9E9EA7] pointer-events-none"
+              style={{ width: "14px", height: "14px" }}
+              strokeWidth={2}
+            />
+            <input
+              type="text"
+              placeholder="Search by name, CKL ID, or department..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9 pr-4 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] outline-none focus:border-[#cfe467] focus:ring-1 focus:ring-[#cfe467] transition-all duration-200 w-[280px]"
+            />
+          </div>
 
         <div className="flex items-center gap-2">
           <DropdownMenu>
@@ -220,8 +311,6 @@ export function MembersTable({ members: initialMembers }: MembersTableProps) {
               </tr>
             ) : (
               filtered.map((member, idx) => {
-                const roleConfig = getRoleConfig(member.role);
-                const RoleIcon = roleConfig.icon;
                 const isEditing = editingRowId === member.id;
                 
                 return (
@@ -392,7 +481,204 @@ export function MembersTable({ members: initialMembers }: MembersTableProps) {
           </p>
         </div>
       )}
+      </div>
 
+      {/* Pending Invites Card */}
+      {invites.length > 0 && (
+        <div className="bg-white rounded-[16px] border border-[#E5E5EA] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#E5E5EA] flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock size={14} className="text-[#6E6E73]" />
+              <h3 className="text-[13px] font-bold text-[#111111]">
+                Pending Invites ({invites.length})
+              </h3>
+            </div>
+          </div>
+          <div className="divide-y divide-[#F5F5F7]">
+            {invites.map((inv) => (
+              <div key={inv.id} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar className="h-9 w-9 border border-[#E5E5EA] shrink-0">
+                    <AvatarImage
+                      src={inv.avatarUrl || `https://api.dicebear.com/7.x/notionists/svg?seed=${inv.userId}`}
+                      alt={inv.name}
+                    />
+                    <AvatarFallback className="bg-[#F5F5F7] text-[#111111] font-medium text-xs">
+                      {getInitials(inv.name)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-[13px] font-semibold text-[#111111] truncate">{inv.name}</p>
+                      {inv.cklId && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#F5F5F7] text-[10px] font-mono text-[#6E6E73]">
+                          {inv.cklId}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] text-[#6E6E73] truncate">
+                      Invited as <span className="capitalize font-medium text-[#111111]">{inv.role}</span>
+                      {inv.department ? ` · ${inv.department}` : ""}
+                      {inv.email ? ` · ${inv.email}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={cancellingInviteId === inv.id}
+                  onClick={() => handleCancelInvite(inv.id)}
+                  className="h-8 px-3 rounded-lg border border-[#E5E5EA] bg-white text-[12px] font-medium text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50 inline-flex items-center gap-1"
+                >
+                  {cancellingInviteId === inv.id ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+                  Cancel
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Invite Member Modal */}
+      <Dialog
+        open={inviteOpen}
+        onOpenChange={(open) => {
+          setInviteOpen(open);
+          if (!open) resetInviteModal();
+        }}
+      >
+        <DialogContent className="max-w-md rounded-[20px] border border-[#E5E5EA] p-6 bg-white">
+          <div className="flex flex-col gap-4">
+            <div>
+              <DialogTitle className="text-[17px] font-bold text-[#111111]">Invite Member</DialogTitle>
+              <p className="text-[12px] text-[#6E6E73] mt-1">
+                Search for a registered user by CKL ID or email address to send an organisation invite.
+              </p>
+            </div>
+
+            <form onSubmit={handleLookup} className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9E9EA7]" />
+                <input
+                  type="text"
+                  placeholder="Enter CKL ID or email"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  className="w-full h-10 pl-9 pr-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] placeholder:text-[#9E9EA7] outline-none focus:border-[#9E9EA7]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={lookupLoading}
+                className="h-10 px-4 rounded-[10px] border border-[#E5E5EA] bg-[#F5F5F7] hover:bg-[#EBEBEF] text-[13px] font-semibold text-[#111111] transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {lookupLoading ? <Loader2 size={13} className="animate-spin" /> : "Find"}
+              </button>
+            </form>
+
+            {lookupError && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-[12px] font-medium">
+                {lookupError}
+              </div>
+            )}
+
+            {candidate && (
+              <div className="flex flex-col gap-4 pt-1">
+                <div className="p-3.5 rounded-2xl border border-[#E5E5EA] bg-[#FAFAFB] flex items-center gap-3">
+                  <Avatar className="h-11 w-11 border border-[#E5E5EA] shrink-0">
+                    <AvatarImage
+                      src={
+                        candidate.avatarUrl ||
+                        `https://api.dicebear.com/7.x/notionists/svg?seed=${candidate.userId}`
+                      }
+                      alt={candidate.name}
+                    />
+                    <AvatarFallback className="bg-[#F5F5F7] text-[#111111] font-semibold text-xs">
+                      {getInitials(candidate.name)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-[14px] font-semibold text-[#111111] truncate">{candidate.name}</p>
+                      {candidate.cklId && (
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-[#E5E5EA] text-[10px] font-mono text-[#6E6E73]">
+                          {candidate.cklId}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] text-[#6E6E73] truncate">{candidate.email}</p>
+                    {(candidate.department || candidate.college) && (
+                      <p className="text-[11px] text-[#9E9EA7] truncate mt-0.5">
+                        {[candidate.department, candidate.college].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {candidate.alreadyMember ? (
+                  <p className="text-[12px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                    This user is already a member of your organisation.
+                  </p>
+                ) : candidate.invitePending ? (
+                  <p className="text-[12px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                    An invite is already pending for this user.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[12px] font-semibold text-[#6E6E73]">Role</label>
+                      <select
+                        value={inviteRole}
+                        onChange={(e) => setInviteRole(e.target.value as "ceo" | "lead" | "co-lead" | "member")}
+                        className="h-10 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#9E9EA7]"
+                      >
+                        {INVITE_ROLES.map((r) => (
+                          <option key={r.value} value={r.value}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[12px] font-semibold text-[#6E6E73]">Department (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. CSE"
+                        value={inviteDept}
+                        onChange={(e) => setInviteDept(e.target.value)}
+                        className="h-10 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] placeholder:text-[#9E9EA7] outline-none focus:border-[#9E9EA7]"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E5EA]">
+              <button
+                type="button"
+                onClick={() => setInviteOpen(false)}
+                className="h-9 px-4 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  inviting ||
+                  !candidate ||
+                  candidate.alreadyMember ||
+                  candidate.invitePending
+                }
+                onClick={handleSendInvite}
+                className="h-9 px-4 rounded-[10px] bg-[#cfe467] hover:bg-[#c0d955] disabled:opacity-50 text-[13px] font-semibold text-[#111111] inline-flex items-center gap-1.5 transition-colors"
+              >
+                {inviting ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />}
+                {inviting ? "Sending..." : "Send Invite"}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

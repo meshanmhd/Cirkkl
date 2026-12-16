@@ -55,6 +55,20 @@ export interface Member {
   updatedAt?: Date;
 }
 
+export type OrgMemberInviteStatus = "pending" | "approved" | "rejected";
+
+export interface OrgMemberInvite {
+  id: string;
+  orgId: string;
+  userId: string;
+  invitedBy?: string | null;
+  role: string;
+  department?: string | null;
+  status: OrgMemberInviteStatus;
+  createdAt: Date;
+  respondedAt?: Date | null;
+}
+
 export type EventStatus = "draft" | "published" | "cancelled" | "completed";
 export type EventVisibility = "public" | "unlisted" | "private";
 
@@ -179,7 +193,7 @@ export interface TeamMember {
   createdAt: Date;
 }
 
-export type NotificationType = "team_invite" | "registration_approved" | "registration_rejected" | "general";
+export type NotificationType = "team_invite" | "org_invite" | "registration_approved" | "registration_rejected" | "general";
 export type NotificationInviteStatus = "pending" | "approved" | "rejected";
 
 export interface Notification {
@@ -193,6 +207,11 @@ export interface Notification {
   eventTitle?: string | null;
   teamId?: string | null;
   teamName?: string | null;
+  orgId?: string | null;
+  orgName?: string | null;
+  orgLogoUrl?: string | null;
+  inviteId?: string | null;
+  inviteRole?: string | null;
   senderId?: string | null;
   senderName?: string | null;
   inviteStatus?: NotificationInviteStatus | null;

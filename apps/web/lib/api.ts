@@ -1,9 +1,13 @@
 import { z } from "zod";
 import {
+  AcceptOrgInviteOutput,
+  AcceptOrgInviteOutputSchema,
   AcceptTeamInviteOutput,
   AcceptTeamInviteOutputSchema,
   ApproveRegistrationOutput,
   ApproveRegistrationOutputSchema,
+  CancelOrgMemberInviteOutput,
+  CancelOrgMemberInviteOutputSchema,
   CancelRegistrationOutput,
   CancelRegistrationOutputSchema,
   ConfirmAttendanceOutput,
@@ -16,6 +20,8 @@ import {
   CreatePaymentInput,
   CreatePaymentOutput,
   CreatePaymentOutputSchema,
+  DeclineOrgInviteOutput,
+  DeclineOrgInviteOutputSchema,
   DeclineTeamInviteOutput,
   DeclineTeamInviteOutputSchema,
   DeleteEventOutput,
@@ -40,6 +46,9 @@ import {
   GetOrgEventRegistrationsOutputSchema,
   GetProfileOutput,
   GetProfileOutputSchema,
+  InviteOrgMemberInput,
+  InviteOrgMemberOutput,
+  InviteOrgMemberOutputSchema,
   ListEventsInput,
   ListEventsOutput,
   ListEventsOutputSchema,
@@ -54,11 +63,15 @@ import {
   ListOrgEventsInput,
   ListOrgEventsOutput,
   ListOrgEventsOutputSchema,
+  ListOrgMemberInvitesOutput,
+  ListOrgMemberInvitesOutputSchema,
   LoginInput,
   LoginOutput,
   LoginOutputSchema,
   LogoutOutput,
   LogoutOutputSchema,
+  LookupMemberCandidateOutput,
+  LookupMemberCandidateOutputSchema,
   LookupTeammateOutput,
   LookupTeammateOutputSchema,
   ManagedEventItem,
@@ -68,11 +81,13 @@ import {
   MarkNotificationReadOutputSchema,
   MeOutput,
   MeOutputSchema,
+  MemberInviteCandidate,
   MyTicketsOutput,
   MyTicketsOutputSchema,
   NotificationItem,
   OrgAbout,
   OrgEventRegistrationItem,
+  OrgMemberInviteItem,
   OrgMemberItem,
   RefreshOutput,
   RefreshOutputSchema,
@@ -121,6 +136,8 @@ export type {
   OrgAbout,
   OrgEventRegistrationItem,
   OrgMemberItem,
+  OrgMemberInviteItem,
+  MemberInviteCandidate,
   EventRoleMember,
   ManagedEventItem,
   CreateEventInput,
@@ -757,6 +774,39 @@ export const api = {
         },
         UpdateMemberRoleOutputSchema
       );
+    },
+    lookupMemberCandidate: async (identifier: string): Promise<LookupMemberCandidateOutput> => {
+      const path = `/api/v1/org/members/lookup?identifier=${encodeURIComponent(identifier)}`;
+      return request<LookupMemberCandidateOutput>(path, { method: "GET" }, LookupMemberCandidateOutputSchema);
+    },
+    inviteMember: async (body: InviteOrgMemberInput): Promise<InviteOrgMemberOutput> => {
+      return request<InviteOrgMemberOutput>(
+        "/api/v1/org/members/invite",
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+        InviteOrgMemberOutputSchema
+      );
+    },
+    listMemberInvites: async (): Promise<ListOrgMemberInvitesOutput> => {
+      return request<ListOrgMemberInvitesOutput>(
+        "/api/v1/org/members/invites",
+        { method: "GET" },
+        ListOrgMemberInvitesOutputSchema
+      );
+    },
+    cancelMemberInvite: async (inviteId: string): Promise<CancelOrgMemberInviteOutput> => {
+      const path = `/api/v1/org/members/invites/${encodeURIComponent(inviteId)}`;
+      return request<CancelOrgMemberInviteOutput>(path, { method: "DELETE" }, CancelOrgMemberInviteOutputSchema);
+    },
+    acceptInvite: async (inviteId: string): Promise<AcceptOrgInviteOutput> => {
+      const path = `/api/v1/org/invites/${encodeURIComponent(inviteId)}/accept`;
+      return request<AcceptOrgInviteOutput>(path, { method: "POST" }, AcceptOrgInviteOutputSchema);
+    },
+    declineInvite: async (inviteId: string): Promise<DeclineOrgInviteOutput> => {
+      const path = `/api/v1/org/invites/${encodeURIComponent(inviteId)}/decline`;
+      return request<DeclineOrgInviteOutput>(path, { method: "POST" }, DeclineOrgInviteOutputSchema);
     },
     scanAttendance: async (eventId: string, ticketCode: string): Promise<ScanAttendanceOutput> => {
       const path = `/api/v1/org/events/${encodeURIComponent(eventId)}/attendance/scan`;

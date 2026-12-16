@@ -7,6 +7,8 @@ import {
   MerchantSettings,
   Notification,
   NotificationType,
+  OrgMemberInvite,
+  OrgMemberInviteStatus,
   Organisation,
   PaginatedResult,
   PaginationOptions,
@@ -162,6 +164,15 @@ export interface MemberRepo {
   delete(id: string): Promise<void>;
 }
 
+export interface OrgInviteRepo {
+  findById(id: string): Promise<OrgMemberInvite | null>;
+  findPendingByOrgAndUser(orgId: string, userId: string): Promise<OrgMemberInvite | null>;
+  findByOrg(orgId: string, status?: OrgMemberInviteStatus): Promise<OrgMemberInvite[]>;
+  create(data: Omit<OrgMemberInvite, "id" | "createdAt" | "respondedAt">): Promise<OrgMemberInvite>;
+  updateStatus(id: string, status: OrgMemberInviteStatus): Promise<OrgMemberInvite>;
+  delete(id: string): Promise<void>;
+}
+
 export interface NotificationRepo {
   findById(id: string): Promise<Notification | null>;
   findByUser(
@@ -185,12 +196,15 @@ export interface NotificationRepo {
     teamId: string,
     type: NotificationType
   ): Promise<number>;
+  deleteByInviteId?(inviteId: string): Promise<number>;
+  markReadByInviteId?(inviteId: string, userId: string, inviteStatus?: "pending" | "approved" | "rejected"): Promise<void>;
   countUnread(userId: string): Promise<number>;
 }
 
 export interface ProfileRepo {
   findByUserId(userId: string): Promise<Profile | null>;
   findByCklId(cklId: string): Promise<Profile | null>;
+  findByEmail(email: string): Promise<Profile | null>;
   create(data: Omit<Profile, "createdAt" | "updatedAt">): Promise<Profile>;
   update(userId: string, data: Partial<Profile>): Promise<Profile>;
   updateAvatar(userId: string, avatarKey: string): Promise<string>;
