@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import {
   ApproveRegistrationInputSchema,
+  CancelOrgMemberInviteInputSchema,
   CancelRegistrationInputSchema,
   ConfirmAttendanceInputSchema,
   CreateEventRoleInputSchema,
@@ -8,8 +9,12 @@ import {
   GetEventRolesInputSchema,
   GetOrgAboutInputSchema,
   GetOrgEventRegistrationsInputSchema,
+  InviteOrgMemberInputSchema,
   ListMembersInputSchema,
+  LookupMemberCandidateInputSchema,
   RejectRegistrationInputSchema,
+  RemoveMemberInputSchema,
+  RespondOrgInviteInputSchema,
   ScanAttendanceInputSchema,
   ToggleAttendanceInputSchema,
   UpdateMemberRoleInputSchema,
@@ -109,6 +114,60 @@ export function createOrgRoutes(orgService: OrgService) {
     const body = await c.req.json();
     const parsed = UpdateMemberRoleInputSchema.parse({ ...body, memberId });
     const result = await orgService.updateMemberRole(parsed.memberId, parsed.role, caller);
+    return c.json(result, 200);
+  });
+
+  router.delete("/members/:memberId", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const memberId = c.req.param("memberId");
+    const parsed = RemoveMemberInputSchema.parse({ memberId });
+    const result = await orgService.removeMember(parsed.memberId, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/members/lookup", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const identifier = c.req.query("identifier") || "";
+    const parsed = LookupMemberCandidateInputSchema.parse({ identifier });
+    const result = await orgService.lookupMemberCandidate(parsed.identifier, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/members/invites", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.listMemberInvites(caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/members/invite", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const body = await c.req.json();
+    const parsed = InviteOrgMemberInputSchema.parse(body);
+    const result = await orgService.inviteMember(parsed, caller);
+    return c.json(result, 201);
+  });
+
+  router.delete("/members/invites/:inviteId", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const inviteId = c.req.param("inviteId");
+    const parsed = CancelOrgMemberInviteInputSchema.parse({ inviteId });
+    const result = await orgService.cancelMemberInvite(parsed.inviteId, caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/invites/:inviteId/accept", async (c) => {
+    const caller = c.get("caller");
+    const inviteId = c.req.param("inviteId");
+    const parsed = RespondOrgInviteInputSchema.parse({ inviteId });
+    const result = await orgService.acceptOrgInvite(parsed.inviteId, caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/invites/:inviteId/decline", async (c) => {
+    const caller = c.get("caller");
+    const inviteId = c.req.param("inviteId");
+    const parsed = RespondOrgInviteInputSchema.parse({ inviteId });
+    const result = await orgService.declineOrgInvite(parsed.inviteId, caller);
     return c.json(result, 200);
   });
 

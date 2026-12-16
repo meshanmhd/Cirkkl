@@ -183,6 +183,25 @@ export class KyselyProfileRepo implements ProfileRepo {
     return null;
   }
 
+  async findByEmail(email: string): Promise<Profile | null> {
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed) return null;
+    try {
+      const userRow = await (this.db as any)
+        .selectFrom("users")
+        .select(["id", "email"])
+        .where("email", "ilike", trimmed)
+        .executeTakeFirst();
+
+      if (userRow?.id) {
+        return this.findByUserId(userRow.id);
+      }
+    } catch (error) {
+      console.error(`Error finding profile for email ${email}:`, error);
+    }
+    return null;
+  }
+
   async create(data: Omit<Profile, "createdAt" | "updatedAt">): Promise<Profile> {
     const baseValues = {
       id: data.userId,

@@ -2,6 +2,7 @@ import {
   EventRepo,
   MemberRepo,
   NotificationRepo,
+  OrgInviteRepo,
   OrganisationRepo,
   ProfileRepo,
   RegistrationRepo,
@@ -10,12 +11,20 @@ import {
   TransactionRunner,
 } from "../ports/repositories";
 import { StorageProvider } from "../ports/storage.provider";
-import { Event, Organisation } from "../ports/domain";
+import { RealtimeProvider } from "../ports/realtime.provider";
+import { Event, Organisation, Profile } from "../ports/domain";
 import { CallerContext } from "./auth.service";
 import { assertEventManagementAccess, EventAccessRole } from "./event-access";
-import { badRequest, forbidden, notFound } from "../errors";
+import { badRequest, conflict, forbidden, notFound } from "../errors";
 
 const MANAGEMENT_ROLES = new Set(["manager", "volunteer", "viewer"]);
+
+const MEMBER_ROLE_LABELS: Record<string, string> = {
+  ceo: "CEO",
+  lead: "Lead",
+  "co-lead": "Co-Lead",
+  member: "Member",
+};
 
 export class OrgService {
   constructor(
@@ -28,7 +37,9 @@ export class OrgService {
     private readonly notificationRepo: NotificationRepo,
     private readonly transactionRunner: TransactionRunner,
     private readonly orgRepo?: OrganisationRepo,
-    private readonly storageProvider?: StorageProvider
+    private readonly storageProvider?: StorageProvider,
+    private readonly orgInviteRepo?: OrgInviteRepo,
+    private readonly realtimeProvider?: RealtimeProvider
   ) {}
 
   private async assertEventAccess(
@@ -365,18 +376,33 @@ export class OrgService {
     }
 
     const res = await this.memberRepo.findManyByOrg(caller.orgId, filters);
+    const seenUserIds = new Set<string>();
+    const uniqueMembers = [];
+    for (const m of res.items) {
+      const key = m.userId || m.id;
+      if (seenUserIds.has(key)) continue;
+      seenUserIds.add(key);
+      uniqueMembers.push(m);
+    }
+
     const items = await Promise.all(
-      res.items.map(async (m) => {
+      uniqueMembers.map(async (m) => {
         const profile = await this.profileRepo.findByUserId(m.userId);
         return {
           id: m.id,
           userId: m.userId,
-          name: m.name,
-          email: m.email,
+          name: profile?.fullName || m.name,
+          email: profile?.email || m.email,
           role: m.role,
-          department: m.department,
-          avatarUrl: m.avatarUrl,
+          department: profile?.branch || m.department || null,
+          avatarUrl: profile?.avatarUrl || m.avatarUrl || null,
           cklId: profile?.cklId ?? null,
+          college: profile?.college ?? null,
+          academicYear: profile?.academicYear ?? null,
+          phoneNumber: profile?.phoneNumber ?? null,
+          linkedinUrl: profile?.linkedinUrl ?? null,
+          githubUrl: profile?.githubUrl ?? null,
+          bio: profile?.bio ?? null,
           createdAt: m.createdAt.toISOString(),
         };
       })
@@ -411,6 +437,336 @@ export class OrgService {
       memberId: updated.id,
       role: updated.role,
     };
+  }
+
+  async removeMember(
+    memberId: string,
+    caller: CallerContext
+  ): Promise<{ success: boolean; memberId: string }> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+
+    const member = await this.memberRepo.findById(memberId);
+    if (!member || member.organisationId !== caller.orgId) {
+      throw notFound("Member not found in organisation");
+    }
+
+    if (member.userId === caller.orgId) {
+      throw badRequest("Cannot remove organisation owner");
+    }
+
+    if (this.memberRepo.deleteByOrgAndUser && member.userId) {
+      await this.memberRepo.deleteByOrgAndUser(caller.orgId, member.userId);
+    } else {
+      await this.memberRepo.delete(memberId);
+    }
+
+    if (member.userId) {
+      const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+      const orgName = org?.name || "the organisation";
+
+      const notif = await this.notificationRepo.create({
+        userId: member.userId,
+        type: "general",
+        title: "Removed from Organisation",
+        message: `You have been removed from ${orgName}.`,
+        isRead: false,
+        orgId: caller.orgId,
+      });
+
+      if (this.realtimeProvider) {
+        this.realtimeProvider
+          .publish(member.userId, "notification", {
+            id: notif.id,
+            type: notif.type,
+            title: notif.title,
+            message: notif.message,
+            orgId: caller.orgId,
+          })
+          .catch(() => {});
+      }
+    }
+
+    return {
+      success: true,
+      memberId,
+    };
+  }
+
+  private async resolveCandidateProfile(identifier: string): Promise<Profile | null> {
+    const trimmed = identifier.trim();
+    if (!trimmed) return null;
+
+    const byCkl = await this.profileRepo.findByCklId(trimmed);
+    if (byCkl) return byCkl;
+
+    if (trimmed.includes("@")) {
+      const byEmail = await this.profileRepo.findByEmail(trimmed);
+      if (byEmail) return byEmail;
+    }
+
+    return null;
+  }
+
+  async lookupMemberCandidate(identifier: string, caller: CallerContext): Promise<any> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+
+    const profile = await this.resolveCandidateProfile(identifier);
+    if (!profile || profile.userId === caller.orgId) {
+      return { found: false, candidate: null };
+    }
+
+    const [existingMember, pendingInvite] = await Promise.all([
+      this.memberRepo.findByOrgAndUser(caller.orgId, profile.userId),
+      this.orgInviteRepo
+        ? this.orgInviteRepo.findPendingByOrgAndUser(caller.orgId, profile.userId)
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      found: true,
+      candidate: {
+        userId: profile.userId,
+        name: profile.fullName || profile.email.split("@")[0] || "User",
+        email: profile.email || "",
+        cklId: profile.cklId ?? null,
+        college: profile.college ?? null,
+        department: profile.branch ?? null,
+        avatarUrl: profile.avatarUrl ?? null,
+        alreadyMember: Boolean(existingMember),
+        invitePending: Boolean(pendingInvite),
+      },
+    };
+  }
+
+  async inviteMember(
+    input: { identifier: string; role?: string; department?: string | null },
+    caller: CallerContext
+  ): Promise<any> {
+    if (!caller.orgId || !caller.isOrgApproved) {
+      throw forbidden("Approved organisation access required");
+    }
+    if (!this.orgInviteRepo) {
+      throw notFound("Organisation invites repository unavailable");
+    }
+
+    const profile = await this.resolveCandidateProfile(input.identifier);
+    if (!profile) {
+      throw notFound("No user found with that CKL ID or email");
+    }
+    if (profile.userId === caller.orgId) {
+      throw badRequest("You cannot invite the organisation account itself");
+    }
+
+    const existingMember = await this.memberRepo.findByOrgAndUser(caller.orgId, profile.userId);
+    if (existingMember) {
+      throw conflict("This user is already a member of your organisation");
+    }
+
+    const existingInvite = await this.orgInviteRepo.findPendingByOrgAndUser(caller.orgId, profile.userId);
+    if (existingInvite) {
+      throw conflict("A membership invite is already pending for this user");
+    }
+
+    const normalizedRole = (input.role || "member").toLowerCase();
+    const department = input.department?.trim() || profile.branch || null;
+    const invite = await this.orgInviteRepo.create({
+      orgId: caller.orgId,
+      userId: profile.userId,
+      invitedBy: caller.userId,
+      role: normalizedRole,
+      department,
+      status: "pending",
+    });
+
+    const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+    const orgName = org?.name || "An organisation";
+    const roleLabel = MEMBER_ROLE_LABELS[normalizedRole] || normalizedRole;
+
+    const notif = await this.notificationRepo.create({
+      userId: profile.userId,
+      type: "org_invite",
+      title: `Invite to join ${orgName}`,
+      message: `${orgName} invited you to join as ${roleLabel}.`,
+      isRead: false,
+      orgId: caller.orgId,
+      orgName,
+      orgLogoUrl: org?.logoUrl ?? null,
+      inviteId: invite.id,
+      inviteRole: normalizedRole,
+      inviteStatus: "pending",
+      senderId: caller.userId,
+    });
+
+    if (this.realtimeProvider) {
+      this.realtimeProvider
+        .publish(profile.userId, "notification", {
+          id: notif.id,
+          type: notif.type,
+          title: notif.title,
+          message: notif.message,
+          orgId: caller.orgId,
+          inviteId: invite.id,
+        })
+        .catch(() => {});
+    }
+
+    return {
+      invite: {
+        id: invite.id,
+        orgId: invite.orgId,
+        userId: invite.userId,
+        name: profile.fullName || profile.email.split("@")[0] || "User",
+        email: profile.email || "",
+        cklId: profile.cklId ?? null,
+        avatarUrl: profile.avatarUrl ?? null,
+        role: invite.role,
+        department: invite.department ?? null,
+        status: invite.status,
+        createdAt: invite.createdAt.toISOString(),
+      },
+    };
+  }
+
+  async listMemberInvites(caller: CallerContext): Promise<any> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (!this.orgInviteRepo) {
+      return { items: [] };
+    }
+
+    const [allInvites, membersRes] = await Promise.all([
+      this.orgInviteRepo.findByOrg(caller.orgId),
+      this.memberRepo.findManyByOrg(caller.orgId, {}, { page: 1, limit: 1000 }),
+    ]);
+    const activeMemberUserIds = new Set(membersRes.items.map((m) => m.userId));
+    const seenUsers = new Set<string>();
+    const invites = [];
+    for (const inv of allInvites) {
+      if (activeMemberUserIds.has(inv.userId) || seenUsers.has(inv.userId)) {
+        continue;
+      }
+      seenUsers.add(inv.userId);
+      if (inv.status === "pending" || inv.status === "rejected") {
+        invites.push(inv);
+      }
+    }
+    const items = await Promise.all(
+      invites.map(async (inv) => {
+        const profile = await this.profileRepo.findByUserId(inv.userId);
+        return {
+          id: inv.id,
+          orgId: inv.orgId,
+          userId: inv.userId,
+          name: profile?.fullName || profile?.email?.split("@")[0] || "User",
+          email: profile?.email || "",
+          cklId: profile?.cklId ?? null,
+          avatarUrl: profile?.avatarUrl ?? null,
+          role: inv.role,
+          department: inv.department ?? null,
+          status: inv.status,
+          createdAt: inv.createdAt.toISOString(),
+        };
+      })
+    );
+
+    return { items };
+  }
+
+  async cancelMemberInvite(inviteId: string, caller: CallerContext): Promise<{ success: boolean }> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (!this.orgInviteRepo) {
+      throw notFound("Organisation invites repository unavailable");
+    }
+
+    const invite = await this.orgInviteRepo.findById(inviteId);
+    if (!invite || invite.orgId !== caller.orgId) {
+      throw notFound("Invite not found");
+    }
+
+    await this.orgInviteRepo.delete(inviteId);
+    if (this.notificationRepo.deleteByInviteId) {
+      await this.notificationRepo.deleteByInviteId(inviteId);
+    }
+
+    return { success: true };
+  }
+
+  async acceptOrgInvite(inviteId: string, caller: CallerContext): Promise<any> {
+    if (!this.orgInviteRepo) {
+      throw notFound("Organisation invites repository unavailable");
+    }
+
+    const invite = await this.orgInviteRepo.findById(inviteId);
+    if (!invite) {
+      throw notFound("Organisation invite not found");
+    }
+    if (invite.userId !== caller.userId) {
+      throw forbidden("You cannot accept an invite sent to another user");
+    }
+    if (invite.status !== "pending") {
+      throw badRequest(`This invite has already been ${invite.status}`);
+    }
+
+    const existingMember = await this.memberRepo.findByOrgAndUser(invite.orgId, caller.userId);
+    if (!existingMember) {
+      const profile = await this.profileRepo.findByUserId(caller.userId);
+      await this.memberRepo.create({
+        organisationId: invite.orgId,
+        userId: caller.userId,
+        name: profile?.fullName || caller.email?.split("@")[0] || "Member",
+        email: profile?.email || caller.email || "",
+        role: invite.role || "member",
+        department: invite.department ?? profile?.branch ?? null,
+        avatarUrl: profile?.avatarUrl ?? null,
+      });
+    }
+
+    await this.orgInviteRepo.updateStatus(inviteId, "approved");
+    if (this.orgInviteRepo.deleteRejectedByOrgAndUser) {
+      await this.orgInviteRepo.deleteRejectedByOrgAndUser(invite.orgId, caller.userId);
+    }
+    if (this.notificationRepo.markReadByInviteId) {
+      await this.notificationRepo.markReadByInviteId(inviteId, caller.userId, "approved");
+    }
+
+    const org = this.orgRepo ? await this.orgRepo.findById(invite.orgId) : null;
+    return {
+      success: true,
+      orgId: invite.orgId,
+      orgName: org?.name || "Organisation",
+      role: invite.role,
+    };
+  }
+
+  async declineOrgInvite(inviteId: string, caller: CallerContext): Promise<{ success: boolean }> {
+    if (!this.orgInviteRepo) {
+      throw notFound("Organisation invites repository unavailable");
+    }
+
+    const invite = await this.orgInviteRepo.findById(inviteId);
+    if (!invite) {
+      throw notFound("Organisation invite not found");
+    }
+    if (invite.userId !== caller.userId) {
+      throw forbidden("You cannot decline an invite sent to another user");
+    }
+    if (invite.status !== "pending") {
+      throw badRequest(`This invite has already been ${invite.status}`);
+    }
+
+    await this.orgInviteRepo.updateStatus(inviteId, "rejected");
+    if (this.notificationRepo.markReadByInviteId) {
+      await this.notificationRepo.markReadByInviteId(inviteId, caller.userId, "rejected");
+    }
+
+    return { success: true };
   }
 
   async scanAttendance(eventId: string, ticketCode: string, caller: CallerContext): Promise<any> {

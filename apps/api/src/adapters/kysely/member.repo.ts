@@ -127,4 +127,12 @@ export class KyselyMemberRepo implements MemberRepo {
   async delete(id: string): Promise<void> {
     await this.db.deleteFrom("members").where("id", "=", id).execute();
   }
+
+  async deleteByOrgAndUser(orgId: string, userId: string): Promise<void> {
+    await this.db
+      .deleteFrom("members")
+      .where("org_id", "=", orgId)
+      .where("user_id", "=", userId)
+      .execute();
+  }
 }

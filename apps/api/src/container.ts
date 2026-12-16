@@ -13,6 +13,7 @@ import { KyselyRegistrationRepo } from "./adapters/kysely/registration.repo";
 import { KyselyTeamRepo } from "./adapters/kysely/team.repo";
 import { KyselyOrganisationRepo } from "./adapters/kysely/organisation.repo";
 import { KyselyMemberRepo } from "./adapters/kysely/member.repo";
+import { KyselyOrgInviteRepo } from "./adapters/kysely/org-invite.repo";
 import { KyselyNotificationRepo } from "./adapters/kysely/notification.repo";
 import { KyselyProfileRepo } from "./adapters/kysely/profile.repo";
 import { KyselyPaymentRepo } from "./adapters/kysely/payment.repo";
@@ -26,6 +27,7 @@ import {
   MemoryEventRepo,
   MemoryMemberRepo,
   MemoryNotificationRepo,
+  MemoryOrgInviteRepo,
   MemoryOrganisationRepo,
   MemoryPaymentRepo,
   MemoryProfileRepo,
@@ -65,6 +67,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
   let teamRepo: any;
   let orgRepo: any;
   let memberRepo: any;
+  let orgInviteRepo: any;
   let notificationRepo: any;
   let profileRepo: any;
   let paymentRepo: any;
@@ -89,6 +92,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     teamRepo = new KyselyTeamRepo(db);
     orgRepo = new KyselyOrganisationRepo(db);
     memberRepo = new KyselyMemberRepo(db);
+    orgInviteRepo = new KyselyOrgInviteRepo(db);
     notificationRepo = new KyselyNotificationRepo(db);
     profileRepo = new KyselyProfileRepo(db);
     paymentRepo = new KyselyPaymentRepo(db);
@@ -105,6 +109,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     teamRepo = new MemoryTeamRepo();
     orgRepo = new MemoryOrganisationRepo();
     memberRepo = new MemoryMemberRepo();
+    orgInviteRepo = new MemoryOrgInviteRepo();
     notificationRepo = new MemoryNotificationRepo();
     profileRepo = new MemoryProfileRepo();
     paymentRepo = new MemoryPaymentRepo();
@@ -140,7 +145,9 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     notificationRepo,
     transactionRunner,
     orgRepo,
-    storageProvider
+    storageProvider,
+    orgInviteRepo,
+    realtimeProvider
   );
   const notificationService = new NotificationService(notificationRepo, realtimeProvider);
   const profileService = new ProfileService(profileRepo, storageProvider);
