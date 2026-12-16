@@ -54,7 +54,17 @@ export interface ProfilesTable {
   phone_number: string | null;
   phone?: string | null;
   gender: string | null;
+  date_of_birth?: string | null;
+  country?: string | null;
+  state?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  admission_year?: string | null;
+  graduation_year?: string | null;
+  alternate_email?: string | null;
+  whatsapp?: string | null;
   avatar_url: string | null;
+  banner_url?: string | null;
   linkedin_url: string | null;
   linkedin?: string | null;
   github_url: string | null;

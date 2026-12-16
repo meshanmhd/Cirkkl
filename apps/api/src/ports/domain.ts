@@ -229,8 +229,18 @@ export interface Profile {
   academicYear?: string | null;
   phoneNumber?: string | null;
   gender?: string | null;
+  dateOfBirth?: string | null;
+  country?: string | null;
+  state?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  admissionYear?: string | null;
+  graduationYear?: string | null;
+  alternateEmail?: string | null;
+  whatsapp?: string | null;
   avatarKey?: string | null;
   avatarUrl?: string | null;
+  bannerUrl?: string | null;
   isProfileCompleted: boolean;
   linkedinUrl?: string | null;
   githubUrl?: string | null;
