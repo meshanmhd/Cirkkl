@@ -35,7 +35,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: clip;
-    overscroll-behavior-x: none;
+    overscroll-behavior-x: auto;
     @apply font-sans;
   }
 
@@ -45,7 +45,7 @@
     font-family: 'Inter', 'Inter Fallback';
     line-height: 1.6;
     overflow-x: clip;
-    overscroll-behavior-x: none;
+    overscroll-behavior-x: auto;
     @apply bg-background text-foreground;
   }
 }

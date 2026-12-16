@@ -515,10 +515,11 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
   async findPublicCommunities(filters?: {
     search?: string;
     category?: string;
-    verifiedFilter?: "all" | "verified" | "independent";
+    verifiedFilter?: "all" | "verified" | "independent" | "joined";
     sort?: "popular" | "recent" | "alphabetical";
     page?: number;
     limit?: number;
+    callerUserId?: string;
   }): Promise<PaginatedResult<Organisation & { memberCount: number; eventCount: number }>> {
     const page = filters?.page ?? 1;
     const limit = filters?.limit ?? 24;

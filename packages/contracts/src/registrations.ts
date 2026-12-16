@@ -162,3 +162,34 @@ export const lookupTeammateOperation: Operation<typeof LookupTeammateInputSchema
   output: LookupTeammateOutputSchema,
   errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "NOT_FOUND", "ALREADY_REGISTERED", "ALREADY_IN_TEAM", "INTERNAL_SERVER_ERROR"],
 };
+
+export const MyActivityItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  slug: z.string().nullable().optional(),
+  date: z.string().nullable().optional(),
+  activityType: z.enum(["attended", "organised"]),
+});
+export type MyActivityItem = z.infer<typeof MyActivityItemSchema>;
+
+export const MyActivitiesInputSchema = z.object({
+  filter: z.enum(["all", "attended", "organised"]).default("all"),
+  search: z.string().optional(),
+  sort: z.enum(["recent", "oldest", "alphabetical", "reverse_alphabetical"]).default("recent"),
+});
+export type MyActivitiesInput = z.infer<typeof MyActivitiesInputSchema>;
+
+export const MyActivitiesOutputSchema = z.object({
+  items: z.array(MyActivityItemSchema),
+});
+export type MyActivitiesOutput = z.infer<typeof MyActivitiesOutputSchema>;
+
+export const myActivitiesOperation: Operation<typeof MyActivitiesInputSchema, typeof MyActivitiesOutputSchema> = {
+  name: "registrations.myActivities",
+  method: "GET",
+  path: "/api/v1/registrations/activities",
+  auth: "user",
+  input: MyActivitiesInputSchema,
+  output: MyActivitiesOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "INTERNAL_SERVER_ERROR"],
+};

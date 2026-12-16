@@ -50,13 +50,15 @@ import {
 import { CountryDropdown, StateDropdown } from "@/components/ui/country-dropdown";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { CollegeDropdown } from "@/components/ui/college-dropdown";
+import ProfileCommunitiesSection from "@/components/community/ProfileCommunitiesSection";
+import ProfileActivitiesSection from "@/components/ProfileActivitiesSection";
 import { Country, State } from "country-state-city";
 import { isValidPhoneNumber } from "libphonenumber-js";
 
 const SECTIONS = [
   { id: "profile", label: "My Profile", icon: CircleUserRound },
   { id: "activity", label: "Activities", icon: Ticket },
-  { id: "clubs", label: "My Clubs", icon: UsersRound },
+  { id: "communities", label: "Communities", icon: UsersRound },
 ];
 
 const MODAL_SECTIONS = [
@@ -721,8 +723,14 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
     },
   ];
 
+  const isFullHeightSection = activeSection === "communities" || activeSection === "activity";
+
   return (
-    <div className="min-h-screen w-full bg-[#F7F7F8] flex flex-col">
+    <div
+      className={`min-h-screen w-full bg-[#F7F7F8] flex flex-col ${
+        isFullHeightSection ? "lg:h-screen lg:overflow-hidden" : ""
+      }`}
+    >
       {!profile.is_profile_completed && (
         <div className="w-full bg-[#FFF5E5] border-b border-[#FFB020] text-[#B76F00] px-6 py-3 flex items-center justify-center text-[13px] font-medium gap-2 text-center sticky top-0 z-30">
           <span>
@@ -738,9 +746,13 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
         </div>
       )}
 
-      <div className="flex flex-col lg:flex-row flex-1 gap-6 max-w-7xl mx-auto w-full px-6 py-8 items-start">
+      <div
+        className={`flex flex-col lg:flex-row flex-1 min-h-0 gap-6 max-w-7xl mx-auto w-full px-6 pt-8 items-stretch ${
+          isFullHeightSection ? "pb-0" : "pb-8"
+        }`}
+      >
         {/* ─── LEFT 30%: sticky identity + nav ─── */}
-        <aside className="w-full lg:w-[30%] shrink-0 lg:sticky lg:top-8 flex flex-col gap-4">
+        <aside className="w-full lg:w-[30%] shrink-0 lg:sticky lg:top-8 lg:self-start flex flex-col gap-4">
           {/* Identity Card */}
           <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
             <div className="h-20 w-full border-b border-[#E5E5EA] bg-[#F5F5F7]">
@@ -814,7 +826,11 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
         </aside>
 
         {/* ─── RIGHT 70%: read-only content ─── */}
-        <div className="flex-1 min-w-0 flex flex-col gap-5 pb-20 w-full">
+        <div
+          className={`flex-1 min-w-0 flex flex-col gap-5 w-full ${
+            isFullHeightSection ? "lg:min-h-0 lg:overflow-hidden" : "pb-20"
+          }`}
+        >
           {activeSection === "profile" && (
             <>
               {/* Basic Profile */}
@@ -957,34 +973,10 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
           )}
 
           {/* ── Activities ── */}
-          {activeSection === "activity" && (
-            <SectionCard title="Activities">
-              <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-                <div className="w-12 h-12 rounded-[14px] bg-[#F5F5F7] flex items-center justify-center">
-                  <Ticket size={20} className="text-[#9E9EA7]" />
-                </div>
-                <p className="text-[14px] font-semibold text-[#111111]">No activity yet</p>
-                <p className="text-[12px] text-[#6E6E73] max-w-xs">
-                  Events you register for or attend will appear here.
-                </p>
-              </div>
-            </SectionCard>
-          )}
+          {activeSection === "activity" && <ProfileActivitiesSection />}
 
-          {/* ── My Clubs ── */}
-          {activeSection === "clubs" && (
-            <SectionCard title="My Clubs">
-              <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-                <div className="w-12 h-12 rounded-[14px] bg-[#F5F5F7] flex items-center justify-center">
-                  <UsersRound size={20} className="text-[#9E9EA7]" />
-                </div>
-                <p className="text-[14px] font-semibold text-[#111111]">Not in any clubs yet</p>
-                <p className="text-[12px] text-[#6E6E73] max-w-xs">
-                  Clubs you join will be listed here.
-                </p>
-              </div>
-            </SectionCard>
-          )}
+          {/* ── Communities ── */}
+          {activeSection === "communities" && <ProfileCommunitiesSection />}
         </div>
       </div>
 

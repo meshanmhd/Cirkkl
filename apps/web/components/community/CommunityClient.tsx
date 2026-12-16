@@ -25,7 +25,7 @@ const COMMUNITY_CATEGORIES = [
 ];
 
 type SortOption = "popular" | "recent" | "alphabetical";
-type VerifiedFilter = "all" | "verified" | "independent";
+type VerifiedFilter = "all" | "verified" | "independent" | "joined";
 
 export default function CommunityClient() {
   const [search, setSearch] = useState("");
@@ -94,6 +94,7 @@ export default function CommunityClient() {
               <TabsTrigger value="all" className="flex-1 sm:flex-initial px-4">All</TabsTrigger>
               <TabsTrigger value="verified" className="flex-1 sm:flex-initial px-4">Verified</TabsTrigger>
               <TabsTrigger value="independent" className="flex-1 sm:flex-initial px-5">Independent</TabsTrigger>
+              <TabsTrigger value="joined" className="flex-1 sm:flex-initial px-4">Joined</TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -249,10 +250,16 @@ export default function CommunityClient() {
               <Building2 size={20} className="text-[#6E6E73]" strokeWidth={1.5} />
             </div>
             <h2 className="text-lg font-bold text-[#111111] mb-1">
-              {search ? `No communities matching "${search}"` : "No communities found"}
+              {search
+                ? `No communities matching "${search}"`
+                : verifiedFilter === "joined"
+                  ? "No joined communities yet"
+                  : "No communities found"}
             </h2>
             <p className="text-sm text-[#6E6E73] max-w-sm">
-              Try adjusting your search or filter to discover other organisations.
+              {verifiedFilter === "joined" && !search
+                ? "Communities you join will appear here."
+                : "Try adjusting your search or filter to discover other organisations."}
             </p>
           </div>
         ) : (

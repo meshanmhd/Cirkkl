@@ -146,11 +146,32 @@ export interface OrganisationRepo {
   findPublicCommunities?(filters?: {
     search?: string;
     category?: string;
-    verifiedFilter?: "all" | "verified" | "independent";
+    verifiedFilter?: "all" | "verified" | "independent" | "joined";
     sort?: "popular" | "recent" | "alphabetical";
     page?: number;
     limit?: number;
+    callerUserId?: string;
   }): Promise<PaginatedResult<Organisation & { memberCount: number; eventCount: number }>>;
+  findUserCommunities?(
+    userId: string,
+    filters?: {
+      relation?: "all" | "joined" | "managing";
+      search?: string;
+      category?: string;
+      sort?: "recent" | "alphabetical" | "popular" | "events";
+      page?: number;
+      limit?: number;
+    }
+  ): Promise<
+    PaginatedResult<
+      Organisation & {
+        memberCount: number;
+        eventCount: number;
+        relation: "joined" | "managing";
+        membershipRole: string;
+      }
+    >
+  >;
   create(
     data: Omit<Organisation, "id" | "createdAt" | "updatedAt">
   ): Promise<Organisation>;

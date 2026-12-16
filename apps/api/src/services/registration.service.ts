@@ -258,6 +258,111 @@ export class RegistrationService {
     };
   }
 
+  async myActivities(
+    input: {
+      filter?: "all" | "attended" | "organised";
+      search?: string;
+      sort?: "recent" | "oldest" | "alphabetical" | "reverse_alphabetical";
+    },
+    caller: CallerContext
+  ): Promise<{
+    items: Array<{
+      id: string;
+      title: string;
+      slug: string | null;
+      date: string | null;
+      activityType: "attended" | "organised";
+    }>;
+  }> {
+    const [tickets, managed] = await Promise.all([
+      this.registrationRepo.findUserTickets(caller.userId),
+      this.eventRepo.findManagedByUser
+        ? this.eventRepo.findManagedByUser(caller.userId)
+        : Promise.resolve([]),
+    ]);
+
+    const byEventId = new Map<
+      string,
+      {
+        id: string;
+        title: string;
+        slug: string | null;
+        date: string | null;
+        activityType: "attended" | "organised";
+        _sortTime: number;
+      }
+    >();
+
+    for (const ticket of tickets) {
+      if (!ticket.attended) continue;
+      const dateStr = ticket.dateStr ?? (ticket.eventDate ? ticket.eventDate.toISOString() : null);
+      const sortTime = ticket.attendedAt
+        ? ticket.attendedAt.getTime()
+        : ticket.eventDate
+          ? ticket.eventDate.getTime()
+          : ticket.createdAt?.getTime() ?? 0;
+
+      byEventId.set(ticket.eventId, {
+        id: ticket.eventId,
+        title: ticket.eventTitle,
+        slug: null,
+        date: dateStr,
+        activityType: "attended",
+        _sortTime: sortTime,
+      });
+    }
+
+    for (const { event } of managed) {
+      if (this.memberRepo) {
+        const membership = await this.memberRepo.findByOrgAndUser(
+          event.organisationId,
+          caller.userId
+        );
+        if (!membership) continue;
+      }
+      const dateStr = event.startDate
+        ? event.startDate.toISOString()
+        : null;
+      const sortTime = event.startDate
+        ? event.startDate.getTime()
+        : event.createdAt?.getTime() ?? 0;
+
+      byEventId.set(event.id, {
+        id: event.id,
+        title: event.title,
+        slug: event.slug ?? null,
+        date: dateStr,
+        activityType: "organised",
+        _sortTime: sortTime,
+      });
+    }
+
+    let list = Array.from(byEventId.values());
+
+    if (input.filter === "attended" || input.filter === "organised") {
+      list = list.filter((item) => item.activityType === input.filter);
+    }
+
+    if (input.search && input.search.trim()) {
+      const q = input.search.trim().toLowerCase();
+      list = list.filter((item) => item.title.toLowerCase().includes(q));
+    }
+
+    if (input.sort === "alphabetical") {
+      list.sort((a, b) => a.title.localeCompare(b.title));
+    } else if (input.sort === "reverse_alphabetical") {
+      list.sort((a, b) => b.title.localeCompare(a.title));
+    } else if (input.sort === "oldest") {
+      list.sort((a, b) => a._sortTime - b._sortTime);
+    } else {
+      list.sort((a, b) => b._sortTime - a._sortTime);
+    }
+
+    return {
+      items: list.map(({ _sortTime: _, ...rest }) => rest),
+    };
+  }
+
   async getMine(eventId: string, caller: CallerContext): Promise<{ registration: any | null }> {
     const reg = await this.registrationRepo.findMine(caller.userId, eventId);
     if (!reg) {

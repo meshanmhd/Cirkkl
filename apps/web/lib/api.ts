@@ -32,6 +32,8 @@ import {
   DeleteNotificationOutputSchema,
   EventRoleMember,
   EventStatus,
+  GetCommunityDetailOutput,
+  GetCommunityDetailOutputSchema,
   GetEventOutput,
   GetEventOutputSchema,
   GetEventRolesOutput,
@@ -49,9 +51,14 @@ import {
   InviteOrgMemberInput,
   InviteOrgMemberOutput,
   InviteOrgMemberOutputSchema,
+  JoinCommunityOutput,
+  JoinCommunityOutputSchema,
   ListCommunitiesInput,
   ListCommunitiesOutput,
   ListCommunitiesOutputSchema,
+  ListMyCommunitiesInput,
+  ListMyCommunitiesOutput,
+  ListMyCommunitiesOutputSchema,
   ListEventsInput,
   ListEventsOutput,
   ListEventsOutputSchema,
@@ -85,6 +92,9 @@ import {
   MeOutput,
   MeOutputSchema,
   MemberInviteCandidate,
+  MyActivitiesInput,
+  MyActivitiesOutput,
+  MyActivitiesOutputSchema,
   MyTicketsOutput,
   MyTicketsOutputSchema,
   NotificationItem,
@@ -415,6 +425,31 @@ export const api = {
       const path = `/api/v1/communities${query ? `?${query}` : ""}`;
       return request<ListCommunitiesOutput>(path, { method: "GET" }, ListCommunitiesOutputSchema);
     },
+    mine: async (params?: Partial<ListMyCommunitiesInput>): Promise<ListMyCommunitiesOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.relation) searchParams.set("relation", params.relation);
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.category) searchParams.set("category", params.category);
+      if (params?.sort) searchParams.set("sort", params.sort);
+      if (params?.page) searchParams.set("page", String(params.page));
+      if (params?.limit) searchParams.set("limit", String(params.limit));
+
+      const query = searchParams.toString();
+      const path = `/api/v1/communities/mine${query ? `?${query}` : ""}`;
+      return request<ListMyCommunitiesOutput>(path, { method: "GET" }, ListMyCommunitiesOutputSchema);
+    },
+    get: async (id: string): Promise<GetCommunityDetailOutput> => {
+      const path = `/api/v1/communities/${encodeURIComponent(id)}`;
+      return request<GetCommunityDetailOutput>(path, { method: "GET" }, GetCommunityDetailOutputSchema);
+    },
+    join: async (id: string): Promise<JoinCommunityOutput> => {
+      const path = `/api/v1/communities/${encodeURIComponent(id)}/join`;
+      return request<JoinCommunityOutput>(path, { method: "POST" }, JoinCommunityOutputSchema);
+    },
+    leave: async (id: string): Promise<JoinCommunityOutput> => {
+      const path = `/api/v1/communities/${encodeURIComponent(id)}/join`;
+      return request<JoinCommunityOutput>(path, { method: "DELETE" }, JoinCommunityOutputSchema);
+    },
   },
   events: {
     list: async (params?: Partial<ListEventsInput>): Promise<ListEventsOutput> => {
@@ -541,6 +576,15 @@ export const api = {
         { method: "GET" },
         MyTicketsOutputSchema
       );
+    },
+    myActivities: async (params?: Partial<MyActivitiesInput>): Promise<MyActivitiesOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.filter) searchParams.set("filter", params.filter);
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.sort) searchParams.set("sort", params.sort);
+      const query = searchParams.toString();
+      const path = `/api/v1/registrations/activities${query ? `?${query}` : ""}`;
+      return request<MyActivitiesOutput>(path, { method: "GET" }, MyActivitiesOutputSchema);
     },
     lookupTeammate: async (
       eventId: string,
