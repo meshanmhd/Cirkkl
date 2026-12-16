@@ -84,7 +84,7 @@ export async function getAuthContext(): Promise<AuthContext> {
       org: orgRecord,
     }
   } catch (error) {
-    console.error('[getAuthContext] Error:', error)
+    console.warn('[getAuthContext] Error:', error instanceof Error ? error.message : String(error))
     return {
       userId: null,
       user: null,

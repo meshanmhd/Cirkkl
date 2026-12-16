@@ -97,6 +97,8 @@ import {
   RegistrationStatus,
   RejectRegistrationOutput,
   RejectRegistrationOutputSchema,
+  RemoveMemberOutput,
+  RemoveMemberOutputSchema,
   RequestUploadInput,
   RequestUploadOutput,
   RequestUploadOutputSchema,
@@ -774,6 +776,10 @@ export const api = {
         },
         UpdateMemberRoleOutputSchema
       );
+    },
+    removeMember: async (memberId: string): Promise<RemoveMemberOutput> => {
+      const path = `/api/v1/org/members/${encodeURIComponent(memberId)}`;
+      return request<RemoveMemberOutput>(path, { method: "DELETE" }, RemoveMemberOutputSchema);
     },
     lookupMemberCandidate: async (identifier: string): Promise<LookupMemberCandidateOutput> => {
       const path = `/api/v1/org/members/lookup?identifier=${encodeURIComponent(identifier)}`;

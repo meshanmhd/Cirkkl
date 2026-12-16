@@ -130,4 +130,14 @@ export class KyselyOrgInviteRepo implements OrgInviteRepo {
     await this.ensureSchema();
     await this.db.deleteFrom("org_member_invites").where("id", "=", id).execute();
   }
+
+  async deleteRejectedByOrgAndUser(orgId: string, userId: string): Promise<void> {
+    await this.ensureSchema();
+    await this.db
+      .deleteFrom("org_member_invites")
+      .where("org_id", "=", orgId)
+      .where("user_id", "=", userId)
+      .where("status", "=", "rejected")
+      .execute();
+  }
 }

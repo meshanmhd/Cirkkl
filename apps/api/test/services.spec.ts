@@ -2267,6 +2267,71 @@ describe("API Service Layer Tests", () => {
         })
       ).json();
       expect(membersAfterDecline.items).toHaveLength(1);
+
+      // Invite list includes declined (rejected) and excludes accepted (approved)
+      const invitesListRes = await app.request("/api/v1/org/members/invites", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect(invitesListRes.status).toBe(200);
+      const invitesListJson = await invitesListRes.json();
+      expect(invitesListJson.items).toHaveLength(1);
+      expect(invitesListJson.items[0].id).toBe(bobInvite.id);
+      expect(invitesListJson.items[0].status).toBe("rejected");
+
+      // Re-invite Bob after declining, then Bob accepts -> Bob is removed from declined list
+      const reinviteBobRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "bob@campus.edu", role: "co-lead" }),
+      });
+      expect(reinviteBobRes.status).toBe(201);
+      const bobSecondInvite = (await reinviteBobRes.json()).invite;
+
+      const bobAcceptRes = await app.request(`/api/v1/org/invites/${bobSecondInvite.id}/accept`, {
+        method: "POST",
+        headers: { Authorization: "Bearer bob-token" },
+      });
+      expect(bobAcceptRes.status).toBe(200);
+
+      const invitesAfterAccept = await (
+        await app.request("/api/v1/org/members/invites", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(invitesAfterAccept.items).toHaveLength(0);
+
+      const membersAfterReinviteAccept = await (
+        await app.request("/api/v1/org/members", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(membersAfterReinviteAccept.items).toHaveLength(2);
+
+      // Removing a member removes them from org and sends an important notification
+      const bobMemberRecord = membersAfterReinviteAccept.items.find((m: any) => m.userId === bobId);
+      expect(bobMemberRecord).toBeDefined();
+
+      const removeBobRes = await app.request(`/api/v1/org/members/${bobMemberRecord.id}`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect(removeBobRes.status).toBe(200);
+
+      const membersAfterRemove = await (
+        await app.request("/api/v1/org/members", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(membersAfterRemove.items).toHaveLength(1);
+
+      const bobNotifications = await (
+        await app.request("/api/v1/notifications?filter=all", {
+          headers: { Authorization: "Bearer bob-token" },
+        })
+      ).json();
+      const removedNotif = bobNotifications.items.find((n: any) => n.title === "Removed from Organisation");
+      expect(removedNotif).toBeDefined();
+      expect(removedNotif.message).toContain("IEDC Tech Club");
     });
   });
 });

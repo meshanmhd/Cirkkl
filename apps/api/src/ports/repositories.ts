@@ -162,6 +162,7 @@ export interface MemberRepo {
   create(data: Omit<Member, "id" | "createdAt" | "updatedAt">): Promise<Member>;
   updateRole(memberId: string, role: string): Promise<Member>;
   delete(id: string): Promise<void>;
+  deleteByOrgAndUser?(orgId: string, userId: string): Promise<void>;
 }
 
 export interface OrgInviteRepo {
@@ -171,6 +172,7 @@ export interface OrgInviteRepo {
   create(data: Omit<OrgMemberInvite, "id" | "createdAt" | "respondedAt">): Promise<OrgMemberInvite>;
   updateStatus(id: string, status: OrgMemberInviteStatus): Promise<OrgMemberInvite>;
   delete(id: string): Promise<void>;
+  deleteRejectedByOrgAndUser?(orgId: string, userId: string): Promise<void>;
 }
 
 export interface NotificationRepo {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -19,7 +19,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Ticket, ChevronLeft, Bell, ExternalLink } from "lucide-react";
 import { getUserTickets } from "@/app/actions/registration";
-import { api, ManagedEventItem } from "@/lib/api";
+import { api, ManagedEventItem, NotificationItem } from "@/lib/api";
 
 interface EventRegistration {
   ticket_code: string;
@@ -75,6 +75,103 @@ function isTicketActive(ticket: EventRegistration): boolean {
   return true;
 }
 
+type NotificationBellPriority = "high" | "medium" | "low";
+
+const PRIORITY_RANK: Record<NotificationBellPriority, number> = {
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
+function getNotificationPriority(notif: NotificationItem): NotificationBellPriority {
+  const title = (notif.title || "").toLowerCase();
+  const message = (notif.message || "").toLowerCase();
+
+  if (
+    notif.type === "org_invite" ||
+    notif.type === "team_invite" ||
+    title.includes("invite") ||
+    title.includes("assigned as") ||
+    title.includes("removed from") ||
+    message.includes("removed from")
+  ) {
+    return "high";
+  }
+
+  if (
+    notif.type === "registration_approved" ||
+    notif.type === "registration_rejected" ||
+    title.includes("accepted") ||
+    title.includes("rejected") ||
+    title.includes("approved") ||
+    title.includes("declined") ||
+    message.includes("accepted") ||
+    message.includes("rejected")
+  ) {
+    return "medium";
+  }
+
+  return "low";
+}
+
+function getSeenIdsStorageKey(userId: string) {
+  return `cirkkl_notif_bell_seen_${userId}`;
+}
+
+function readSeenNotificationIds(userId: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(getSeenIdsStorageKey(userId));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((v): v is string => typeof v === "string"))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function writeSeenNotificationIds(userId: string, ids: Iterable<string>) {
+  if (typeof window === "undefined") return;
+  try {
+    const unique = Array.from(new Set(ids)).slice(-200);
+    window.localStorage.setItem(getSeenIdsStorageKey(userId), JSON.stringify(unique));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function isPendingInviteNotification(notif: NotificationItem): boolean {
+  return (
+    (notif.type === "org_invite" || notif.type === "team_invite") &&
+    (!notif.inviteStatus || notif.inviteStatus === "pending") &&
+    !notif.isRead
+  );
+}
+
+function computeBellPriority(
+  items: NotificationItem[],
+  userId: string
+): NotificationBellPriority | null {
+  const seenIds = readSeenNotificationIds(userId);
+  let best: NotificationBellPriority | null = null;
+
+  for (const notif of items) {
+    const isPendingInvite = isPendingInviteNotification(notif);
+    if (!isPendingInvite && (notif.isRead || seenIds.has(notif.id))) {
+      continue;
+    }
+    const priority = getNotificationPriority(notif);
+    if (!best || PRIORITY_RANK[priority] > PRIORITY_RANK[best]) {
+      best = priority;
+      if (best === "high") break;
+    }
+  }
+
+  return best;
+}
+
 interface MenuUser {
   id: string;
   email?: string | null;
@@ -102,7 +199,9 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
   
   const [myEvents, setMyEvents] = useState<EventRegistration[]>([]);
   const [managedEvents, setManagedEvents] = useState<ManagedEventItem[]>([]);
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [bellPriority, setBellPriority] = useState<NotificationBellPriority | null>(null);
+  const bellNotificationsRef = useRef<NotificationItem[]>([]);
+  const bellDismissPendingRef = useRef(false);
 
   const activeTickets = myEvents.filter(isTicketActive);
   
@@ -141,18 +240,79 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
     }
   };
 
-  const fetchUnreadCount = async () => {
+  const fetchBellStatus = async (userId: string) => {
     try {
-      const res = await api.notifications.unreadCount();
-      setUnreadNotifications(res.unreadCount);
+      const res = await api.notifications.list({ filter: "all", limit: 50 });
+      bellNotificationsRef.current = res.items || [];
+      if (bellDismissPendingRef.current) {
+        bellDismissPendingRef.current = false;
+        const existingSeen = readSeenNotificationIds(userId);
+        writeSeenNotificationIds(userId, [
+          ...existingSeen,
+          ...bellNotificationsRef.current
+            .filter((n) => !isPendingInviteNotification(n))
+            .map((n) => n.id),
+        ]);
+      }
+      setBellPriority(computeBellPriority(bellNotificationsRef.current, userId));
     } catch {
-      setUnreadNotifications(0);
+      setBellPriority(null);
+    }
+  };
+
+  const handleBellClick = () => {
+    if (!user?.id) {
+      setBellPriority(null);
+      return;
+    }
+
+    const existingSeen = readSeenNotificationIds(user.id);
+    if (bellNotificationsRef.current.length > 0) {
+      writeSeenNotificationIds(user.id, [
+        ...existingSeen,
+        ...bellNotificationsRef.current
+          .filter((n) => !isPendingInviteNotification(n))
+          .map((n) => n.id),
+      ]);
+      bellDismissPendingRef.current = false;
+      setBellPriority(computeBellPriority(bellNotificationsRef.current, user.id));
+    } else {
+      bellDismissPendingRef.current = true;
+      setBellPriority(null);
+    }
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("cirkkl:notifications-bell-seen", { detail: { userId: user.id } })
+      );
     }
   };
 
   useEffect(() => {
     let mounted = true;
     let unsubStream: (() => void) | undefined;
+
+    const handleBellSeenEvent = (e: Event) => {
+      const custom = e as CustomEvent<{ userId?: string }>;
+      if (authUser?.id && custom.detail?.userId === authUser.id) {
+        if (bellNotificationsRef.current.length > 0) {
+          setBellPriority(computeBellPriority(bellNotificationsRef.current, authUser.id));
+        } else {
+          setBellPriority(null);
+        }
+      }
+    };
+
+    const handleNotificationsUpdated = () => {
+      if (authUser?.id) {
+        void fetchBellStatus(authUser.id);
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("cirkkl:notifications-bell-seen", handleBellSeenEvent);
+      window.addEventListener("cirkkl:notifications-updated", handleNotificationsUpdated);
+    }
 
     if (authUser && !authLoading) {
       setUser(authUser);
@@ -163,22 +323,35 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
       
       const isOrg = authRole === "organisation" || authRole === "organiser";
       const tasks = isOrg
-        ? [fetchUnreadCount()]
-        : [fetchRole(), fetchMyEvents(), fetchManagedEvents(), fetchUnreadCount()];
+        ? [fetchBellStatus(authUser.id)]
+        : [fetchRole(), fetchMyEvents(), fetchManagedEvents(), fetchBellStatus(authUser.id)];
 
       Promise.all(tasks).finally(() => {
         if (mounted) setLoading(false);
       });
 
-      unsubStream = api.notifications.stream(() => {
-        if (mounted) fetchUnreadCount();
+      unsubStream = api.notifications.stream((event, data) => {
+        if (!mounted) return;
+        if (event === "notification" && data && typeof data === "object" && "id" in data) {
+          const incoming = data as NotificationItem;
+          const current = bellNotificationsRef.current;
+          if (!current.some((n) => n.id === incoming.id)) {
+            const next = [incoming, ...current].slice(0, 50);
+            bellNotificationsRef.current = next;
+            bellDismissPendingRef.current = false;
+            setBellPriority(computeBellPriority(next, authUser.id));
+          }
+        } else {
+          void fetchBellStatus(authUser.id);
+        }
       });
     } else if (!authLoading && !authUser && !initialUser) {
       setUser(null);
       setRole("user");
       setMyEvents([]);
       setManagedEvents([]);
-      setUnreadNotifications(0);
+      bellNotificationsRef.current = [];
+      setBellPriority(null);
       setLoading(false);
     } else if (authLoading && !initialUser) {
       setLoading(true);
@@ -187,6 +360,10 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
     return () => {
       mounted = false;
       unsubStream?.();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("cirkkl:notifications-bell-seen", handleBellSeenEvent);
+        window.removeEventListener("cirkkl:notifications-updated", handleNotificationsUpdated);
+      }
     };
   }, [authUser, authRole, authLoading, initialUser]);
 
@@ -239,10 +416,23 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
 
   return (
     <div className="flex items-center gap-2.5">
-      <Link href="/notifications" className="relative w-9 h-9 rounded-[10px] flex items-center justify-center text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] transition-all duration-200 shrink-0">
+      <Link
+        href="/notifications"
+        onClick={handleBellClick}
+        className="relative w-9 h-9 rounded-[10px] flex items-center justify-center text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] transition-all duration-200 shrink-0"
+      >
         <Bell style={{ width: "18px", height: "18px" }} strokeWidth={1.8} />
-        {unreadNotifications > 0 && (
-          <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-[#cfe467]" />
+        {bellPriority && (
+          <span
+            aria-label="New notification"
+            className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-1 ring-white ${
+              bellPriority === "high"
+                ? "bg-red-500"
+                : bellPriority === "medium"
+                  ? "bg-orange-500"
+                  : "bg-green-500"
+            }`}
+          />
         )}
       </Link>
       

@@ -376,18 +376,33 @@ export class OrgService {
     }
 
     const res = await this.memberRepo.findManyByOrg(caller.orgId, filters);
+    const seenUserIds = new Set<string>();
+    const uniqueMembers = [];
+    for (const m of res.items) {
+      const key = m.userId || m.id;
+      if (seenUserIds.has(key)) continue;
+      seenUserIds.add(key);
+      uniqueMembers.push(m);
+    }
+
     const items = await Promise.all(
-      res.items.map(async (m) => {
+      uniqueMembers.map(async (m) => {
         const profile = await this.profileRepo.findByUserId(m.userId);
         return {
           id: m.id,
           userId: m.userId,
-          name: m.name,
-          email: m.email,
+          name: profile?.fullName || m.name,
+          email: profile?.email || m.email,
           role: m.role,
-          department: m.department,
-          avatarUrl: m.avatarUrl,
+          department: profile?.branch || m.department || null,
+          avatarUrl: profile?.avatarUrl || m.avatarUrl || null,
           cklId: profile?.cklId ?? null,
+          college: profile?.college ?? null,
+          academicYear: profile?.academicYear ?? null,
+          phoneNumber: profile?.phoneNumber ?? null,
+          linkedinUrl: profile?.linkedinUrl ?? null,
+          githubUrl: profile?.githubUrl ?? null,
+          bio: profile?.bio ?? null,
           createdAt: m.createdAt.toISOString(),
         };
       })
@@ -421,6 +436,61 @@ export class OrgService {
       success: true,
       memberId: updated.id,
       role: updated.role,
+    };
+  }
+
+  async removeMember(
+    memberId: string,
+    caller: CallerContext
+  ): Promise<{ success: boolean; memberId: string }> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+
+    const member = await this.memberRepo.findById(memberId);
+    if (!member || member.organisationId !== caller.orgId) {
+      throw notFound("Member not found in organisation");
+    }
+
+    if (member.userId === caller.orgId) {
+      throw badRequest("Cannot remove organisation owner");
+    }
+
+    if (this.memberRepo.deleteByOrgAndUser && member.userId) {
+      await this.memberRepo.deleteByOrgAndUser(caller.orgId, member.userId);
+    } else {
+      await this.memberRepo.delete(memberId);
+    }
+
+    if (member.userId) {
+      const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+      const orgName = org?.name || "the organisation";
+
+      const notif = await this.notificationRepo.create({
+        userId: member.userId,
+        type: "general",
+        title: "Removed from Organisation",
+        message: `You have been removed from ${orgName}.`,
+        isRead: false,
+        orgId: caller.orgId,
+      });
+
+      if (this.realtimeProvider) {
+        this.realtimeProvider
+          .publish(member.userId, "notification", {
+            id: notif.id,
+            type: notif.type,
+            title: notif.title,
+            message: notif.message,
+            orgId: caller.orgId,
+          })
+          .catch(() => {});
+      }
+    }
+
+    return {
+      success: true,
+      memberId,
     };
   }
 
@@ -569,7 +639,22 @@ export class OrgService {
       return { items: [] };
     }
 
-    const invites = await this.orgInviteRepo.findByOrg(caller.orgId, "pending");
+    const [allInvites, membersRes] = await Promise.all([
+      this.orgInviteRepo.findByOrg(caller.orgId),
+      this.memberRepo.findManyByOrg(caller.orgId, {}, { page: 1, limit: 1000 }),
+    ]);
+    const activeMemberUserIds = new Set(membersRes.items.map((m) => m.userId));
+    const seenUsers = new Set<string>();
+    const invites = [];
+    for (const inv of allInvites) {
+      if (activeMemberUserIds.has(inv.userId) || seenUsers.has(inv.userId)) {
+        continue;
+      }
+      seenUsers.add(inv.userId);
+      if (inv.status === "pending" || inv.status === "rejected") {
+        invites.push(inv);
+      }
+    }
     const items = await Promise.all(
       invites.map(async (inv) => {
         const profile = await this.profileRepo.findByUserId(inv.userId);
@@ -644,6 +729,9 @@ export class OrgService {
     }
 
     await this.orgInviteRepo.updateStatus(inviteId, "approved");
+    if (this.orgInviteRepo.deleteRejectedByOrgAndUser) {
+      await this.orgInviteRepo.deleteRejectedByOrgAndUser(invite.orgId, caller.userId);
+    }
     if (this.notificationRepo.markReadByInviteId) {
       await this.notificationRepo.markReadByInviteId(inviteId, caller.userId, "approved");
     }

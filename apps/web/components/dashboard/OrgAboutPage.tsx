@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   Building2, Mail, Phone, Globe, MapPin, Upload, X, Eye, Check, Loader2,
-  Compass, Share2, Camera, Crop, Info, Target, Lightbulb, ArrowUpRight
+  Compass, Share2, Camera, Crop, Info, Target, Lightbulb, ArrowUpRight, Pencil
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
@@ -144,6 +144,7 @@ function AutoTextarea({
   className,
   minHeight = 112,
   maxLength,
+  disabled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -151,6 +152,7 @@ function AutoTextarea({
   className?: string;
   minHeight?: number;
   maxLength?: number;
+  disabled?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -165,6 +167,8 @@ function AutoTextarea({
     <textarea
       ref={ref}
       value={value}
+      disabled={disabled}
+      readOnly={disabled}
       maxLength={maxLength}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
@@ -278,6 +282,8 @@ function isValidContactPhone(raw: string): boolean {
 
 export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
   const router = useRouter();
+  const [savedSnapshot, setSavedSnapshot] = useState<OrgAbout>(initialAbout);
+  const [isEditing, setIsEditing] = useState(false);
   const [form, setForm] = useState<FormState>(() => toFormState(initialAbout));
   const [logo, setLogo] = useState<ImageUploadState>({
     file: null,
@@ -540,11 +546,13 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
       }
 
       const res = await api.org.updateAbout(payload);
+      setSavedSnapshot(res.about);
       setForm(toFormState(res.about));
       setLogo({ file: null, preview: res.about.logoUrl || null, removed: false });
       setBanner({ file: null, preview: res.about.bannerUrl || null, removed: false });
       setLogoOriginalUrl(res.about.logoUrl || null);
       setBannerOriginalUrl(res.about.bannerUrl || null);
+      setIsEditing(false);
       setSavedNotice(true);
       router.refresh();
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
@@ -556,10 +564,24 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
     }
   }
 
-  const inputCls =
-    "h-11 w-full px-4 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] shadow-none focus-visible:ring-0 focus:outline-none focus:border-[#9E9EA7] transition-colors";
-  const textareaCls =
-    "w-full px-4 py-3 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] focus:outline-none focus:border-[#9E9EA7] transition-colors resize-y overflow-hidden leading-relaxed";
+  function handleCancelEdit() {
+    setForm(toFormState(savedSnapshot));
+    setLogo({ file: null, preview: savedSnapshot.logoUrl || null, removed: false });
+    setBanner({ file: null, preview: savedSnapshot.bannerUrl || null, removed: false });
+    setLogoOriginalUrl(savedSnapshot.logoUrl || null);
+    setBannerOriginalUrl(savedSnapshot.bannerUrl || null);
+    setCropSession(null);
+    setError("");
+    setMediaError("");
+    setIsEditing(false);
+  }
+
+  const inputCls = isEditing
+    ? "h-11 w-full px-4 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] shadow-none focus-visible:ring-0 focus:outline-none focus:border-[#9E9EA7] transition-colors"
+    : "h-11 w-full px-4 rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] text-[14px] text-[#111111] placeholder:text-[#9E9EA7] shadow-none focus-visible:ring-0 focus:outline-none cursor-default disabled:opacity-100";
+  const textareaCls = isEditing
+    ? "w-full px-4 py-3 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] focus:outline-none focus:border-[#9E9EA7] transition-colors resize-y overflow-hidden leading-relaxed"
+    : "w-full px-4 py-3 rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] text-[14px] text-[#111111] placeholder:text-[#9E9EA7] focus:outline-none resize-none overflow-hidden leading-relaxed cursor-default";
 
   const activeSocials = SOCIAL_FIELDS.filter((s) => Boolean(form[s.key]?.trim()));
 
@@ -575,29 +597,61 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
         <Eye size={13} />
         Preview
       </button>
-      <button
-        type="button"
-        onClick={handleSave}
-        disabled={saving}
-        className={`inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 disabled:opacity-50 ${
-          mobile ? "h-10 w-full px-3 rounded-[10px]" : "px-3.5 py-1.5 rounded-[8px]"
-        }`}
-        style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
-      >
-        {saving ? (
-          <>
-            <Loader2 size={13} className="animate-spin" />
-            Saving...
-          </>
-        ) : savedNotice ? (
-          <>
-            <Check size={13} />
-            Saved
-          </>
-        ) : (
-          "Save Changes"
-        )}
-      </button>
+      {isEditing ? (
+        <>
+          <button
+            type="button"
+            onClick={handleCancelEdit}
+            disabled={saving}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all disabled:opacity-50 ${
+              mobile ? "h-10 w-full px-3" : "px-3 py-1.5 rounded-[8px]"
+            }`}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className={`inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 disabled:opacity-50 ${
+              mobile ? "h-10 w-full px-3 rounded-[10px] col-span-2" : "px-3.5 py-1.5 rounded-[8px]"
+            }`}
+            style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+          >
+            {saving ? (
+              <>
+                <Loader2 size={13} className="animate-spin" />
+                Saving...
+              </>
+            ) : (
+              "Save Changes"
+            )}
+          </button>
+        </>
+      ) : (
+        <>
+          {savedNotice && !mobile && (
+            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#4d6208] mr-1">
+              <Check size={13} />
+              Saved
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSavedNotice(false);
+              setIsEditing(true);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 ${
+              mobile ? "h-10 w-full px-3 rounded-[10px]" : "px-3.5 py-1.5 rounded-[8px]"
+            }`}
+            style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+          >
+            <Pencil size={13} />
+            Edit
+          </button>
+        </>
+      )}
     </>
   );
 
@@ -657,14 +711,16 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                       {getInitials(form.name)}
                     </AvatarFallback>
                   </Avatar>
-                  <button
-                    type="button"
-                    onClick={() => logoInputRef.current?.click()}
-                    title="Upload logo"
-                    className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white border border-[#E5E5EA] flex items-center justify-center text-[#111111] shadow-sm hover:bg-[#F5F5F7] transition-colors"
-                  >
-                    <Camera size={11} />
-                  </button>
+                  {isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => logoInputRef.current?.click()}
+                      title="Upload logo"
+                      className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white border border-[#E5E5EA] flex items-center justify-center text-[#111111] shadow-sm hover:bg-[#F5F5F7] transition-colors"
+                    >
+                      <Camera size={11} />
+                    </button>
+                  )}
                 </div>
                 {form.category && (
                   <span className="translate-y-2 px-2.5 py-1 rounded-lg bg-[#cfe467]/30 text-[#111111] text-[11px] font-semibold">
@@ -724,6 +780,8 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                   </label>
                   <Input
                     value={form.name}
+                    disabled={!isEditing}
+                    readOnly={!isEditing}
                     onChange={(e) => setField("name", e.target.value)}
                     placeholder="e.g. IEEE Student Branch"
                     className={inputCls}
@@ -736,8 +794,9 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                   </label>
                   <select
                     value={form.category}
+                    disabled={!isEditing}
                     onChange={(e) => setField("category", e.target.value)}
-                    className={inputCls}
+                    className={`${inputCls} ${!isEditing ? "appearance-none" : ""}`}
                   >
                     {ORG_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>
@@ -753,20 +812,24 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                   <label className="text-[12px] font-semibold text-[#6E6E73]">
                     Short Description / Tagline <span className="text-red-500">*</span>
                   </label>
-                  <span
-                    className={`text-[11px] font-medium tabular-nums ${
-                      form.tagline.length >= TAGLINE_MAX_LENGTH
-                        ? "text-red-500"
-                        : form.tagline.length >= TAGLINE_MAX_LENGTH - 20
-                          ? "text-amber-600"
-                          : "text-[#9E9EA7]"
-                    }`}
-                  >
-                    {form.tagline.length} / {TAGLINE_MAX_LENGTH}
-                  </span>
+                  {isEditing && (
+                    <span
+                      className={`text-[11px] font-medium tabular-nums ${
+                        form.tagline.length >= TAGLINE_MAX_LENGTH
+                          ? "text-red-500"
+                          : form.tagline.length >= TAGLINE_MAX_LENGTH - 20
+                            ? "text-amber-600"
+                            : "text-[#9E9EA7]"
+                      }`}
+                    >
+                      {form.tagline.length} / {TAGLINE_MAX_LENGTH}
+                    </span>
+                  )}
                 </div>
                 <Input
                   value={form.tagline}
+                  disabled={!isEditing}
+                  readOnly={!isEditing}
                   maxLength={TAGLINE_MAX_LENGTH}
                   onChange={(e) => setField("tagline", e.target.value.slice(0, TAGLINE_MAX_LENGTH))}
                   placeholder="A crisp one-line summary of your community or club"
@@ -779,20 +842,23 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                   <label className="text-[12px] font-semibold text-[#6E6E73]">
                     Full Description <span className="text-red-500">*</span>
                   </label>
-                  <span
-                    className={`text-[11px] font-medium tabular-nums ${
-                      form.description.length >= DESCRIPTION_MAX_LENGTH
-                        ? "text-red-500"
-                        : form.description.length >= DESCRIPTION_MAX_LENGTH - 100
-                          ? "text-amber-600"
-                          : "text-[#9E9EA7]"
-                    }`}
-                  >
-                    {form.description.length} / {DESCRIPTION_MAX_LENGTH}
-                  </span>
+                  {isEditing && (
+                    <span
+                      className={`text-[11px] font-medium tabular-nums ${
+                        form.description.length >= DESCRIPTION_MAX_LENGTH
+                          ? "text-red-500"
+                          : form.description.length >= DESCRIPTION_MAX_LENGTH - 100
+                            ? "text-amber-600"
+                            : "text-[#9E9EA7]"
+                      }`}
+                    >
+                      {form.description.length} / {DESCRIPTION_MAX_LENGTH}
+                    </span>
+                  )}
                 </div>
                 <AutoTextarea
                   minHeight={112}
+                  disabled={!isEditing}
                   maxLength={DESCRIPTION_MAX_LENGTH}
                   value={form.description}
                   onChange={(val) => setField("description", val.slice(0, DESCRIPTION_MAX_LENGTH))}
@@ -839,68 +905,78 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     }}
                   />
                   <div
-                    onClick={() => bannerInputRef.current?.click()}
+                    onClick={() => isEditing && bannerInputRef.current?.click()}
                     onDragOver={(e) => {
+                      if (!isEditing) return;
                       e.preventDefault();
                       setBannerDragOver(true);
                     }}
                     onDragLeave={() => setBannerDragOver(false)}
                     onDrop={(e) => {
+                      if (!isEditing) return;
                       e.preventDefault();
                       setBannerDragOver(false);
                       handleSelectImageFile("banner", e.dataTransfer.files?.[0]);
                     }}
                     style={{ aspectRatio: `${BANNER_ASPECT}` }}
-                    className={`relative w-full rounded-2xl border-2 border-dashed bg-[#F7F7F8] overflow-hidden cursor-pointer transition-colors flex flex-col items-center justify-center group ${
-                      bannerDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"
+                    className={`relative w-full rounded-2xl border-2 bg-[#F7F7F8] overflow-hidden transition-colors flex flex-col items-center justify-center group ${
+                      isEditing
+                        ? `border-dashed cursor-pointer ${bannerDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"}`
+                        : "border-solid border-[#EFEFF2] cursor-default"
                     }`}
                   >
                     {banner.preview ? (
                       <>
                         <img src={banner.preview} alt="Organization banner" className="w-full h-full object-cover" />
-                        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              bannerInputRef.current?.click();
-                            }}
-                            className="h-7 px-2.5 rounded-full bg-black/65 text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
-                          >
-                            <Upload size={11} />
-                            Replace
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const src = bannerOriginalUrl || banner.preview;
-                              if (src) setCropSession({ target: "banner", sourceUrl: src });
-                            }}
-                            className="h-7 px-2.5 rounded-full bg-black/65 text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
-                          >
-                            <Crop size={12} />
-                            Frame
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setBanner({ file: null, preview: null, removed: true });
-                              setBannerOriginalUrl(null);
-                            }}
-                            className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/85 transition-colors"
-                            aria-label="Remove banner"
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
+                        {isEditing && (
+                          <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                bannerInputRef.current?.click();
+                              }}
+                              className="h-7 px-2.5 rounded-full bg-black/65 text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
+                            >
+                              <Upload size={11} />
+                              Replace
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const src = bannerOriginalUrl || banner.preview;
+                                if (src) setCropSession({ target: "banner", sourceUrl: src });
+                              }}
+                              className="h-7 px-2.5 rounded-full bg-black/65 text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
+                            >
+                              <Crop size={12} />
+                              Frame
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBanner({ file: null, preview: null, removed: true });
+                                setBannerOriginalUrl(null);
+                              }}
+                              className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/85 transition-colors"
+                              aria-label="Remove banner"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        )}
                       </>
                     ) : (
-                      <div className="flex flex-col items-center gap-1.5 text-[#6E6E73] group-hover:text-[#111111] px-4 text-center">
+                      <div className={`flex flex-col items-center gap-1.5 text-[#6E6E73] px-4 text-center ${isEditing ? "group-hover:text-[#111111]" : ""}`}>
                         <Upload size={22} className="opacity-60" />
-                        <span className="text-[13px] font-medium">Upload or drag & drop Cover Banner</span>
-                        <span className="text-[11px] opacity-70">1600 × 500 px · Crop & frame after upload</span>
+                        <span className="text-[13px] font-medium">
+                          {isEditing ? "Upload or drag & drop Cover Banner" : "No cover banner uploaded"}
+                        </span>
+                        {isEditing && (
+                          <span className="text-[11px] opacity-70">1600 × 500 px · Crop & frame after upload</span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -926,68 +1002,78 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     }}
                   />
                   <div
-                    onClick={() => logoInputRef.current?.click()}
+                    onClick={() => isEditing && logoInputRef.current?.click()}
                     onDragOver={(e) => {
+                      if (!isEditing) return;
                       e.preventDefault();
                       setLogoDragOver(true);
                     }}
                     onDragLeave={() => setLogoDragOver(false)}
                     onDrop={(e) => {
+                      if (!isEditing) return;
                       e.preventDefault();
                       setLogoDragOver(false);
                       handleSelectImageFile("logo", e.dataTransfer.files?.[0]);
                     }}
-                    className={`relative w-36 h-36 sm:w-40 sm:h-40 rounded-2xl border-2 border-dashed bg-[#F7F7F8] overflow-hidden cursor-pointer transition-colors flex flex-col items-center justify-center group ${
-                      logoDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"
+                    className={`relative w-36 h-36 sm:w-40 sm:h-40 rounded-2xl border-2 bg-[#F7F7F8] overflow-hidden transition-colors flex flex-col items-center justify-center group ${
+                      isEditing
+                        ? `border-dashed cursor-pointer ${logoDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"}`
+                        : "border-solid border-[#EFEFF2] cursor-default"
                     }`}
                   >
                     {logo.preview ? (
                       <>
                         <img src={logo.preview} alt="Organization logo" className="w-full h-full object-cover" />
-                        <div className="absolute top-2 right-2 flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const src = logoOriginalUrl || logo.preview;
-                              if (src) setCropSession({ target: "logo", sourceUrl: src });
-                            }}
-                            title="Frame logo"
-                            className="h-7 px-2 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
-                          >
-                            <Crop size={11} />
-                            Frame
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setLogo({ file: null, preview: null, removed: true });
-                              setLogoOriginalUrl(null);
-                            }}
-                            aria-label="Remove logo"
-                            className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/85 transition-colors"
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            logoInputRef.current?.click();
-                          }}
-                          className="absolute bottom-2 left-2 right-2 h-7 rounded-lg bg-black/65 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1"
-                        >
-                          <Upload size={11} />
-                          Replace
-                        </button>
+                        {isEditing && (
+                          <>
+                            <div className="absolute top-2 right-2 flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const src = logoOriginalUrl || logo.preview;
+                                  if (src) setCropSession({ target: "logo", sourceUrl: src });
+                                }}
+                                title="Frame logo"
+                                className="h-7 px-2 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
+                              >
+                                <Crop size={11} />
+                                Frame
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLogo({ file: null, preview: null, removed: true });
+                                  setLogoOriginalUrl(null);
+                                }}
+                                aria-label="Remove logo"
+                                className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/85 transition-colors"
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                logoInputRef.current?.click();
+                              }}
+                              className="absolute bottom-2 left-2 right-2 h-7 rounded-lg bg-black/65 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1"
+                            >
+                              <Upload size={11} />
+                              Replace
+                            </button>
+                          </>
+                        )}
                       </>
                     ) : (
-                      <div className="flex flex-col items-center gap-1 text-[#6E6E73] group-hover:text-[#111111] px-3 text-center">
+                      <div className={`flex flex-col items-center gap-1 text-[#6E6E73] px-3 text-center ${isEditing ? "group-hover:text-[#111111]" : ""}`}>
                         <Upload size={18} className="opacity-60" />
-                        <span className="text-[12px] font-medium">Upload Logo</span>
-                        <span className="text-[10px] opacity-65">1:1 Square</span>
+                        <span className="text-[12px] font-medium">
+                          {isEditing ? "Upload Logo" : "No logo"}
+                        </span>
+                        {isEditing && <span className="text-[10px] opacity-65">1:1 Square</span>}
                       </div>
                     )}
                   </div>
@@ -1011,6 +1097,8 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     <Input
                       type="email"
                       value={form.contactEmail}
+                      disabled={!isEditing}
+                      readOnly={!isEditing}
                       onChange={(e) => setField("contactEmail", e.target.value)}
                       placeholder="contact@yourorg.edu"
                       className={inputCls}
@@ -1029,6 +1117,8 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     <div className="flex-1 min-w-0">
                       <PhoneInput
                         value={form.phone}
+                        disabled={!isEditing}
+                        readOnly={!isEditing}
                         onChange={(val) => setField("phone", val)}
                         placeholder="+91 00000 00000"
                         className="h-11"
@@ -1048,6 +1138,8 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     <Input
                       type="url"
                       value={form.website}
+                      disabled={!isEditing}
+                      readOnly={!isEditing}
                       onChange={(e) => setField("website", e.target.value)}
                       placeholder="https://yourorg.com"
                       className={inputCls}
@@ -1065,6 +1157,8 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     </div>
                     <Input
                       value={form.location}
+                      disabled={!isEditing}
+                      readOnly={!isEditing}
                       onChange={(e) => setField("location", e.target.value)}
                       placeholder="e.g. Block B, Main Campus, Kochi"
                       className={inputCls}
@@ -1094,6 +1188,8 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                       <Input
                         type="url"
                         value={form[key]}
+                        disabled={!isEditing}
+                        readOnly={!isEditing}
                         onChange={(e) => setField(key, e.target.value)}
                         placeholder={placeholder}
                         className={inputCls}
@@ -1115,6 +1211,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                   </label>
                   <AutoTextarea
                     minHeight={108}
+                    disabled={!isEditing}
                     value={form.mission}
                     onChange={(val) => setField("mission", val)}
                     placeholder="What drives your organisation today..."
@@ -1127,6 +1224,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                   </label>
                   <AutoTextarea
                     minHeight={108}
+                    disabled={!isEditing}
                     value={form.vision}
                     onChange={(val) => setField("vision", val)}
                     placeholder="Where your organisation aims to go in the future..."

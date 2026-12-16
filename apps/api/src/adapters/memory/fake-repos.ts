@@ -638,6 +638,14 @@ export class MemoryMemberRepo implements MemberRepo {
   async delete(id: string): Promise<void> {
     this.members.delete(id);
   }
+
+  async deleteByOrgAndUser(orgId: string, userId: string): Promise<void> {
+    for (const [id, m] of this.members.entries()) {
+      if (m.organisationId === orgId && m.userId === userId) {
+        this.members.delete(id);
+      }
+    }
+  }
 }
 
 export class MemoryOrgInviteRepo implements OrgInviteRepo {
@@ -679,6 +687,14 @@ export class MemoryOrgInviteRepo implements OrgInviteRepo {
 
   async delete(id: string): Promise<void> {
     this.invites.delete(id);
+  }
+
+  async deleteRejectedByOrgAndUser(orgId: string, userId: string): Promise<void> {
+    for (const [id, inv] of this.invites.entries()) {
+      if (inv.orgId === orgId && inv.userId === userId && inv.status === "rejected") {
+        this.invites.delete(id);
+      }
+    }
   }
 }
 

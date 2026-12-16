@@ -148,17 +148,22 @@ export const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
       }
     };
 
+    const isLocked = Boolean(props.disabled || props.readOnly);
     const inputClasses = cn(
-      "flex items-center relative bg-white transition-colors text-base rounded-xl border border-[#E5E5EA] h-12 shadow-none focus-within:border-[#9E9EA7] focus-within:ring-0 disabled:opacity-50 disabled:cursor-not-allowed md:text-sm",
+      "flex items-center relative transition-colors text-base rounded-xl border h-12 shadow-none md:text-sm",
+      isLocked
+        ? "bg-[#FAFAFB] border-[#EFEFF2] cursor-default"
+        : "bg-white border-[#E5E5EA] focus-within:border-[#9E9EA7] focus-within:ring-0",
       className
     );
 
     return (
       <div className={inputClasses}>
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={isLocked ? false : open} onOpenChange={(next) => !isLocked && setOpen(next)}>
           <PopoverTrigger
             type="button"
-            className="flex items-center gap-1.5 h-full pl-4 pr-3 border-r border-[#E5E5EA] hover:bg-[#F5F5F7] rounded-l-xl transition-colors focus:outline-none"
+            disabled={isLocked}
+            className="flex items-center gap-1.5 h-full pl-4 pr-3 border-r border-[#E5E5EA] hover:bg-[#F5F5F7] disabled:hover:bg-transparent disabled:cursor-default rounded-l-xl transition-colors focus:outline-none"
           >
             {displayFlag ? (
               <CircleFlag countryCode={displayFlag} height="16" width="16" />

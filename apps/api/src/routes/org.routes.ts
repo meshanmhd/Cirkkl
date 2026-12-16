@@ -13,6 +13,7 @@ import {
   ListMembersInputSchema,
   LookupMemberCandidateInputSchema,
   RejectRegistrationInputSchema,
+  RemoveMemberInputSchema,
   RespondOrgInviteInputSchema,
   ScanAttendanceInputSchema,
   ToggleAttendanceInputSchema,
@@ -113,6 +114,14 @@ export function createOrgRoutes(orgService: OrgService) {
     const body = await c.req.json();
     const parsed = UpdateMemberRoleInputSchema.parse({ ...body, memberId });
     const result = await orgService.updateMemberRole(parsed.memberId, parsed.role, caller);
+    return c.json(result, 200);
+  });
+
+  router.delete("/members/:memberId", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const memberId = c.req.param("memberId");
+    const parsed = RemoveMemberInputSchema.parse({ memberId });
+    const result = await orgService.removeMember(parsed.memberId, caller);
     return c.json(result, 200);
   });
 

@@ -240,6 +240,12 @@ export const OrgMemberItemSchema = z.object({
   department: z.string().nullable().optional(),
   avatarUrl: z.string().nullable().optional(),
   cklId: z.string().nullable().optional(),
+  college: z.string().nullable().optional(),
+  academicYear: z.string().nullable().optional(),
+  phoneNumber: z.string().nullable().optional(),
+  linkedinUrl: z.string().nullable().optional(),
+  githubUrl: z.string().nullable().optional(),
+  bio: z.string().nullable().optional(),
   createdAt: z.string(),
 });
 export type OrgMemberItem = z.infer<typeof OrgMemberItemSchema>;
@@ -269,6 +275,17 @@ export const UpdateMemberRoleOutputSchema = z.object({
   role: z.string(),
 });
 export type UpdateMemberRoleOutput = z.infer<typeof UpdateMemberRoleOutputSchema>;
+
+export const RemoveMemberInputSchema = z.object({
+  memberId: z.string().uuid(),
+});
+export type RemoveMemberInput = z.infer<typeof RemoveMemberInputSchema>;
+
+export const RemoveMemberOutputSchema = z.object({
+  success: z.boolean(),
+  memberId: z.string().uuid(),
+});
+export type RemoveMemberOutput = z.infer<typeof RemoveMemberOutputSchema>;
 
 export const OrgMemberInviteRoleSchema = z.enum(["ceo", "lead", "co-lead", "member"]);
 export type OrgMemberInviteRole = z.infer<typeof OrgMemberInviteRoleSchema>;
@@ -496,6 +513,16 @@ export const updateMemberRoleOperation: Operation<typeof UpdateMemberRoleInputSc
   auth: "org",
   input: UpdateMemberRoleInputSchema,
   output: UpdateMemberRoleOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
+};
+
+export const removeMemberOperation: Operation<typeof RemoveMemberInputSchema, typeof RemoveMemberOutputSchema> = {
+  name: "org.removeMember",
+  method: "DELETE",
+  path: "/api/v1/org/members/:memberId",
+  auth: "org",
+  input: RemoveMemberInputSchema,
+  output: RemoveMemberOutputSchema,
   errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "INTERNAL_SERVER_ERROR"],
 };
 
