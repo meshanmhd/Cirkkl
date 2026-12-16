@@ -586,6 +586,10 @@ export class OrgService {
     const orgName = org?.name || "An organisation";
     const roleLabel = MEMBER_ROLE_LABELS[normalizedRole] || normalizedRole;
 
+    if (this.notificationRepo.markOrgInvitesReadByOrgAndUser) {
+      await this.notificationRepo.markOrgInvitesReadByOrgAndUser(profile.userId, caller.orgId);
+    }
+
     const notif = await this.notificationRepo.create({
       userId: profile.userId,
       type: "org_invite",
@@ -735,6 +739,9 @@ export class OrgService {
     if (this.notificationRepo.markReadByInviteId) {
       await this.notificationRepo.markReadByInviteId(inviteId, caller.userId, "approved");
     }
+    if (this.notificationRepo.markOrgInvitesReadByOrgAndUser) {
+      await this.notificationRepo.markOrgInvitesReadByOrgAndUser(caller.userId, invite.orgId);
+    }
 
     const org = this.orgRepo ? await this.orgRepo.findById(invite.orgId) : null;
     return {
@@ -764,6 +771,9 @@ export class OrgService {
     await this.orgInviteRepo.updateStatus(inviteId, "rejected");
     if (this.notificationRepo.markReadByInviteId) {
       await this.notificationRepo.markReadByInviteId(inviteId, caller.userId, "rejected");
+    }
+    if (this.notificationRepo.markOrgInvitesReadByOrgAndUser) {
+      await this.notificationRepo.markOrgInvitesReadByOrgAndUser(caller.userId, invite.orgId);
     }
 
     return { success: true };

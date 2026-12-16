@@ -2333,6 +2333,96 @@ describe("API Service Layer Tests", () => {
       expect(removedNotif).toBeDefined();
       expect(removedNotif.message).toContain("IEDC Tech Club");
     });
+
+    it("marks older org_invite notifications for the same organisation as read when a new invite is sent without affecting other organisations", async () => {
+      const { app, ports } = container;
+      const bobId = "55555555-5555-4555-8555-555555555511";
+      const inviteOrgOwnerId = "55555555-5555-4555-8555-555555555512";
+      const otherOrgOwnerId = "55555555-5555-4555-8555-555555555513";
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "bob-dupe-token") return { userId: bobId, email: "bob-dupe@example.com" };
+        if (token === "invite-org2-token") return { userId: inviteOrgOwnerId, email: "invite-org2@example.com" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      await ports.profileRepo.create({
+        userId: bobId,
+        fullName: "Bob Dupe",
+        email: "bob-dupe@example.com",
+        cklId: "CKL-DUPE01",
+      });
+      await ports.profileRepo.create({
+        userId: inviteOrgOwnerId,
+        fullName: "Invite Org Owner",
+        email: "invite-org2@example.com",
+      });
+
+      const alphaOrg = await ports.orgRepo.create({
+        ownerId: inviteOrgOwnerId,
+        name: "Alpha Org",
+        email: "invite-org2@example.com",
+        status: "approved",
+        isOtpVerified: true,
+      });
+      const betaOrg = await ports.orgRepo.create({
+        ownerId: otherOrgOwnerId,
+        name: "Beta Org",
+        email: "other-org@example.com",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      // Seed an old unread org_invite for Alpha Org and an unread org_invite for Beta Org
+      const oldAlphaNotif = await ports.notificationRepo.create({
+        userId: bobId,
+        type: "org_invite",
+        title: "Invite to join Alpha Org",
+        message: "Alpha Org invited you to join as member.",
+        isRead: false,
+        orgId: alphaOrg.id,
+        inviteId: "55555555-5555-4555-8555-555555555599",
+        inviteStatus: "pending",
+      });
+      const betaNotif = await ports.notificationRepo.create({
+        userId: bobId,
+        type: "org_invite",
+        title: "Invite to join Beta Org",
+        message: "Beta Org invited you to join as member.",
+        isRead: false,
+        orgId: betaOrg.id,
+        inviteId: "55555555-5555-4555-8555-555555555598",
+        inviteStatus: "pending",
+      });
+
+      // Alpha Org sends a new invite
+      const inviteRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer invite-org2-token",
+        },
+        body: JSON.stringify({ identifier: "CKL-DUPE01", role: "member" }),
+      });
+      expect(inviteRes.status).toBe(201);
+
+      const listRes = await app.request("/api/v1/notifications?filter=invites", {
+        headers: { Authorization: "Bearer bob-dupe-token" },
+      });
+      expect(listRes.status).toBe(200);
+      const listBody = await listRes.json();
+
+      const oldAlphaAfter = listBody.items.find((n: any) => n.id === oldAlphaNotif.id);
+      const betaAfter = listBody.items.find((n: any) => n.id === betaNotif.id);
+      const newAlphaAfter = listBody.items.find(
+        (n: any) => n.orgId === alphaOrg.id && n.id !== oldAlphaNotif.id
+      );
+
+      expect(oldAlphaAfter?.isRead).toBe(true);
+      expect(newAlphaAfter?.isRead).toBe(false);
+      expect(betaAfter?.isRead).toBe(false);
+    });
   });
 });
 

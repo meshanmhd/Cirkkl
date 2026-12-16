@@ -145,12 +145,22 @@ export class KyselyNotificationRepo implements NotificationRepo {
       }
     }
 
+    const seenOrgInviteOrgIds = new Set<string>();
     const items: Notification[] = rows.map((r: any) => {
       const eventTitle = r.event_id ? eventMap.get(r.event_id) ?? null : null;
       const teamName = r.team_id ? teamMap.get(r.team_id) ?? null : null;
       const senderName = r.sender_id ? senderMap.get(r.sender_id) ?? null : null;
       const orgInfo = r.org_id ? orgMap.get(r.org_id) ?? null : null;
       const orgInviteInfo = r.invite_id ? orgInviteMap.get(r.invite_id) ?? null : null;
+
+      let isSupersededOrgInvite = false;
+      if (r.type === "org_invite" && r.org_id) {
+        if (seenOrgInviteOrgIds.has(r.org_id)) {
+          isSupersededOrgInvite = true;
+        } else {
+          seenOrgInviteOrgIds.add(r.org_id);
+        }
+      }
 
       let inviteStatus: "pending" | "approved" | "rejected" | null = null;
       if (r.type === "team_invite") {
@@ -160,10 +170,18 @@ export class KyselyNotificationRepo implements NotificationRepo {
       }
 
       let isRead = Boolean(r.is_read ?? r.read);
-      if (r.type === "team_invite" || r.type === "org_invite") {
+      if (r.type === "team_invite") {
         if (inviteStatus === "pending") {
           isRead = false;
         } else if (inviteStatus === "approved" || inviteStatus === "rejected") {
+          isRead = true;
+        }
+      } else if (r.type === "org_invite") {
+        if (isSupersededOrgInvite) {
+          isRead = true;
+        } else if (inviteStatus === "pending" && orgInviteInfo?.status === "pending") {
+          isRead = false;
+        } else if (inviteStatus === "approved" || inviteStatus === "rejected" || !orgInviteInfo) {
           isRead = true;
         }
       }
@@ -348,6 +366,26 @@ export class KyselyNotificationRepo implements NotificationRepo {
       .where("invite_id", "=", inviteId)
       .where("user_id", "=", userId)
       .execute();
+  }
+
+  async markOrgInvitesReadByOrgAndUser(
+    userId: string,
+    orgId: string,
+    excludeNotificationId?: string
+  ): Promise<void> {
+    await this.ensureSchema();
+    let query = (this.db as any)
+      .updateTable("notifications")
+      .set({ is_read: true, read: true })
+      .where("user_id", "=", userId)
+      .where("org_id", "=", orgId)
+      .where("type", "=", "org_invite");
+
+    if (excludeNotificationId) {
+      query = query.where("id", "!=", excludeNotificationId);
+    }
+
+    await query.execute();
   }
 
   async countUnread(userId: string): Promise<number> {

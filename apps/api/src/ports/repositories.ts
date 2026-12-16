@@ -200,6 +200,7 @@ export interface NotificationRepo {
   ): Promise<number>;
   deleteByInviteId?(inviteId: string): Promise<number>;
   markReadByInviteId?(inviteId: string, userId: string, inviteStatus?: "pending" | "approved" | "rejected"): Promise<void>;
+  markOrgInvitesReadByOrgAndUser?(userId: string, orgId: string, excludeNotificationId?: string): Promise<void>;
   countUnread(userId: string): Promise<number>;
 }
 

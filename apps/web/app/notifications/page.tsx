@@ -54,6 +54,7 @@ export default function NotificationsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [successDialogOpen, setSuccessDialogOpen] = useState(false);
   const [successDialogMessage, setSuccessDialogMessage] = useState("");
+  const [infoDialog, setInfoDialog] = useState<{ title: string; message: string } | null>(null);
   const [notLoggedIn, setNotLoggedIn] = useState(false);
   const [inviteToAccept, setInviteToAccept] = useState<NotificationItem | null>(null);
   const [inviteToReject, setInviteToReject] = useState<NotificationItem | null>(null);
@@ -151,18 +152,90 @@ export default function NotificationsPage() {
     }
   };
 
+  const handleOrgInviteError = (notif: NotificationItem, err: unknown, action: "join" | "decline") => {
+    const msg = getErrorMessage(err);
+    const lower = msg.toLowerCase();
+    const orgLabel = notif.orgName || "this organisation";
+
+    if (lower.includes("already been approved") || lower.includes("already a member")) {
+      setNotifications(prev =>
+        prev.map(n =>
+          n.id === notif.id
+            ? { ...n, inviteStatus: "approved", isRead: true }
+            : n.type === "org_invite" && notif.orgId && n.orgId === notif.orgId
+              ? { ...n, isRead: true }
+              : n
+        )
+      );
+      notifyBellSync();
+      loadNotifications();
+      setInfoDialog({
+        title: "Already Joined",
+        message: `You have already joined ${orgLabel}.`,
+      });
+      return;
+    }
+
+    if (lower.includes("already been rejected") || lower.includes("already been declined")) {
+      setNotifications(prev =>
+        prev.map(n =>
+          n.id === notif.id
+            ? { ...n, inviteStatus: "rejected", isRead: true }
+            : n.type === "org_invite" && notif.orgId && n.orgId === notif.orgId
+              ? { ...n, isRead: true }
+              : n
+        )
+      );
+      notifyBellSync();
+      loadNotifications();
+      setInfoDialog({
+        title: "Already Declined",
+        message: `You have already declined the invite from ${orgLabel}.`,
+      });
+      return;
+    }
+
+    if (lower.includes("not found") || lower.includes("no longer")) {
+      setNotifications(prev =>
+        prev.map(n =>
+          n.id === notif.id || (n.type === "org_invite" && notif.orgId && n.orgId === notif.orgId)
+            ? { ...n, isRead: true }
+            : n
+        )
+      );
+      notifyBellSync();
+      loadNotifications();
+      setInfoDialog({
+        title: "Invite Unavailable",
+        message: "This invite is no longer active or has already been handled.",
+      });
+      return;
+    }
+
+    setInfoDialog({
+      title: action === "join" ? "Failed to Join Organisation" : "Failed to Reject Invite",
+      message: msg,
+    });
+  };
+
   const handleAcceptOrgInvite = async (notif: NotificationItem) => {
     if (!notif.inviteId) return;
     setProcessingId(notif.id);
     try {
       const res = await api.org.acceptInvite(notif.inviteId);
       await api.notifications.markRead(notif.id);
-      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, inviteStatus: 'approved', isRead: true } : n));
+      setNotifications(prev => prev.map(n =>
+        n.id === notif.id
+          ? { ...n, inviteStatus: 'approved', isRead: true }
+          : n.type === 'org_invite' && notif.orgId && n.orgId === notif.orgId
+            ? { ...n, isRead: true }
+            : n
+      ));
       notifyBellSync();
       setSuccessDialogMessage(`You have joined ${res.orgName} as a ${res.role}.`);
       setSuccessDialogOpen(true);
     } catch (err) {
-      alert("Failed to join organisation: " + getErrorMessage(err));
+      handleOrgInviteError(notif, err, "join");
     } finally {
       setProcessingId(null);
       setInviteToAccept(null);
@@ -205,10 +278,16 @@ export default function NotificationsPage() {
       try {
         await api.org.declineInvite(inviteId);
         await api.notifications.markRead(id);
-        setNotifications(prev => prev.map(n => n.id === id ? { ...n, inviteStatus: 'rejected', isRead: true } : n));
+        setNotifications(prev => prev.map(n =>
+          n.id === id
+            ? { ...n, inviteStatus: 'rejected', isRead: true }
+            : n.type === 'org_invite' && inviteToReject.orgId && n.orgId === inviteToReject.orgId
+              ? { ...n, isRead: true }
+              : n
+        ));
         notifyBellSync();
       } catch (err) {
-        alert("Failed to reject invite: " + getErrorMessage(err));
+        handleOrgInviteError(inviteToReject, err, "decline");
       } finally {
         setProcessingId(null);
         setInviteToReject(null);
@@ -503,6 +582,28 @@ export default function NotificationsPage() {
               className="w-full h-10 mt-1 rounded-[10px] bg-[#cfe467] hover:bg-[#c0d955] text-[#111111] text-[13px] font-semibold transition-colors"
             >
               Done
+            </button>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={!!infoDialog} onOpenChange={(open) => !open && setInfoDialog(null)}>
+          <DialogContent
+            showCloseButton={false}
+            className="sm:max-w-sm max-w-sm rounded-[24px] p-6 overflow-hidden shadow-xl border border-[#E5E5EA] bg-white text-center flex flex-col items-center gap-4"
+          >
+            <div className="w-12 h-12 rounded-full bg-[#F5F5F7] border border-[#E5E5EA] flex items-center justify-center shrink-0">
+              <AlertCircle className="text-[#111111]" size={20} />
+            </div>
+            <div className="space-y-1.5">
+              <DialogTitle className="text-[17px] font-bold text-[#111111]">{infoDialog?.title}</DialogTitle>
+              <p className="text-[13px] text-[#6E6E73] leading-relaxed">{infoDialog?.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInfoDialog(null)}
+              className="w-full h-10 mt-1 rounded-[10px] bg-[#111111] hover:bg-[#2a2a2e] text-white text-[13px] font-semibold transition-colors"
+            >
+              OK
             </button>
           </DialogContent>
         </Dialog>

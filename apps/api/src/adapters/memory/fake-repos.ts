@@ -710,10 +710,24 @@ export class MemoryNotificationRepo implements NotificationRepo {
     filters?: { type?: NotificationType; filter?: "all" | "invites" | "general" },
     pagination?: PaginationOptions
   ): Promise<PaginatedResult<Notification>> {
-    let list = Array.from(this.notifications.values()).filter((n) => n.userId === userId);
+    let list = Array.from(this.notifications.values())
+      .reverse()
+      .filter((n) => n.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     if (filters?.type) list = list.filter((n) => n.type === filters.type);
     else if (filters?.filter === "invites") list = list.filter((n) => n.type === "team_invite" || n.type === "org_invite");
     else if (filters?.filter === "general") list = list.filter((n) => n.type !== "team_invite" && n.type !== "org_invite");
+
+    const seenOrgInviteOrgIds = new Set<string>();
+    list = list.map((n) => {
+      if (n.type === "org_invite" && n.orgId) {
+        if (seenOrgInviteOrgIds.has(n.orgId)) {
+          return { ...n, isRead: true };
+        }
+        seenOrgInviteOrgIds.add(n.orgId);
+      }
+      return n;
+    });
 
     const total = list.length;
     const page = pagination?.page ?? 1;
@@ -812,6 +826,23 @@ export class MemoryNotificationRepo implements NotificationRepo {
         if (inviteStatus) {
           n.inviteStatus = inviteStatus;
         }
+      }
+    }
+  }
+
+  async markOrgInvitesReadByOrgAndUser(
+    userId: string,
+    orgId: string,
+    excludeNotificationId?: string
+  ): Promise<void> {
+    for (const n of this.notifications.values()) {
+      if (
+        n.userId === userId &&
+        n.orgId === orgId &&
+        n.type === "org_invite" &&
+        (!excludeNotificationId || n.id !== excludeNotificationId)
+      ) {
+        n.isRead = true;
       }
     }
   }
