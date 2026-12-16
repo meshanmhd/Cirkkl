@@ -51,6 +51,7 @@ import { CountryDropdown, StateDropdown } from "@/components/ui/country-dropdown
 import { PhoneInput } from "@/components/ui/phone-input";
 import { CollegeDropdown } from "@/components/ui/college-dropdown";
 import ProfileCommunitiesSection from "@/components/community/ProfileCommunitiesSection";
+import ProfileActivitiesSection from "@/components/ProfileActivitiesSection";
 import { Country, State } from "country-state-city";
 import { isValidPhoneNumber } from "libphonenumber-js";
 
@@ -722,10 +723,12 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
     },
   ];
 
+  const isFullHeightSection = activeSection === "communities" || activeSection === "activity";
+
   return (
     <div
       className={`min-h-screen w-full bg-[#F7F7F8] flex flex-col ${
-        activeSection === "communities" ? "lg:h-screen lg:overflow-hidden" : ""
+        isFullHeightSection ? "lg:h-screen lg:overflow-hidden" : ""
       }`}
     >
       {!profile.is_profile_completed && (
@@ -745,7 +748,7 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
 
       <div
         className={`flex flex-col lg:flex-row flex-1 min-h-0 gap-6 max-w-7xl mx-auto w-full px-6 pt-8 items-stretch ${
-          activeSection === "communities" ? "pb-0" : "pb-8"
+          isFullHeightSection ? "pb-0" : "pb-8"
         }`}
       >
         {/* ─── LEFT 30%: sticky identity + nav ─── */}
@@ -825,7 +828,7 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
         {/* ─── RIGHT 70%: read-only content ─── */}
         <div
           className={`flex-1 min-w-0 flex flex-col gap-5 w-full ${
-            activeSection === "communities" ? "lg:min-h-0 lg:overflow-hidden" : "pb-20"
+            isFullHeightSection ? "lg:min-h-0 lg:overflow-hidden" : "pb-20"
           }`}
         >
           {activeSection === "profile" && (
@@ -970,19 +973,7 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
           )}
 
           {/* ── Activities ── */}
-          {activeSection === "activity" && (
-            <SectionCard title="Activities">
-              <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-                <div className="w-12 h-12 rounded-[14px] bg-[#F5F5F7] flex items-center justify-center">
-                  <Ticket size={20} className="text-[#9E9EA7]" />
-                </div>
-                <p className="text-[14px] font-semibold text-[#111111]">No activity yet</p>
-                <p className="text-[12px] text-[#6E6E73] max-w-xs">
-                  Events you register for or attend will appear here.
-                </p>
-              </div>
-            </SectionCard>
-          )}
+          {activeSection === "activity" && <ProfileActivitiesSection />}
 
           {/* ── Communities ── */}
           {activeSection === "communities" && <ProfileCommunitiesSection />}

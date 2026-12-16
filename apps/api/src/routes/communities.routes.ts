@@ -22,5 +22,26 @@ export function createCommunitiesRoutes(orgService: OrgService) {
     return c.json(result, 200);
   });
 
+  router.get("/:id", async (c) => {
+    const caller = c.get("caller");
+    const id = c.req.param("id")!;
+    const result = await orgService.getCommunityDetail(id, caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/:id/join", requireUser(), async (c) => {
+    const caller = c.get("caller");
+    const id = c.req.param("id")!;
+    const result = await orgService.joinCommunity(id, caller);
+    return c.json(result, 200);
+  });
+
+  router.delete("/:id/join", requireUser(), async (c) => {
+    const caller = c.get("caller");
+    const id = c.req.param("id")!;
+    const result = await orgService.leaveCommunity(id, caller);
+    return c.json(result, 200);
+  });
+
   return router;
 }

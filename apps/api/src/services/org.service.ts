@@ -1066,4 +1066,125 @@ export class OrgService {
       },
     };
   }
+
+  async getCommunityDetail(orgId: string, caller?: CallerContext): Promise<any> {
+    const org = this.orgRepo ? await this.orgRepo.findById(orgId) : null;
+    if (!org || org.status !== "approved") {
+      throw notFound("Community not found");
+    }
+
+    const [membersRes, eventsRes, membership] = await Promise.all([
+      this.memberRepo.findManyByOrg(orgId, undefined, { page: 1, limit: 1 }),
+      this.eventRepo.findMany({ orgId, status: "published" }, { page: 1, limit: 100 }),
+      caller?.userId ? this.memberRepo.findByOrgAndUser(orgId, caller.userId) : Promise.resolve(null),
+    ]);
+
+    const isOwner = Boolean(caller?.userId && caller.userId === org.id);
+    const isMember = Boolean(membership || isOwner);
+    const membershipRole = isOwner ? "owner" : membership?.role ?? null;
+
+    const visibleEvents = (eventsRes.items || []).filter((ev) => {
+      if (ev.visibility === "private") {
+        return isMember;
+      }
+      return ev.visibility !== "unlisted";
+    });
+
+    return {
+      community: {
+        id: org.id,
+        name: org.name,
+        logoUrl: org.logoUrl ?? null,
+        bannerUrl: org.bannerUrl ?? null,
+        tagline: org.tagline ?? null,
+        description: org.description ?? null,
+        category: org.category ?? null,
+        location: org.location ?? null,
+        contactEmail: org.contactEmail ?? null,
+        phone: org.phone ?? null,
+        website: org.website ?? null,
+        instagramUrl: org.instagramUrl ?? null,
+        linkedinUrl: org.linkedinUrl ?? null,
+        facebookUrl: org.facebookUrl ?? null,
+        youtubeUrl: org.youtubeUrl ?? null,
+        githubUrl: org.githubUrl ?? null,
+        mission: org.mission ?? null,
+        vision: org.vision ?? null,
+        memberCount: membersRes.total,
+        eventCount: visibleEvents.length,
+        cklVerified: Boolean(org.cklVerified),
+        createdAt: org.createdAt.toISOString(),
+        isMember,
+        membershipRole,
+      },
+      events: visibleEvents.map((e) => ({
+        id: e.id,
+        title: e.title,
+        slug: e.slug ?? null,
+        description: e.tagline ?? e.description ?? e.title,
+        category: e.category ?? null,
+        organizer: e.organizer ?? org.name,
+        organizerLogoUrl: org.logoUrl ?? null,
+        organizerBannerUrl: org.bannerUrl ?? null,
+        image: e.bannerUrl ?? null,
+        posterImage: e.posterUrl ?? null,
+        date: e.startDate ? e.startDate.toISOString().split("T")[0] : null,
+        time: e.time ?? null,
+        location: e.location ?? null,
+        locationType: e.locationType ?? null,
+        price: e.price ?? (e.isPaid ? "paid" : "free"),
+        status: e.status,
+        featured: Boolean(e.isFeatured),
+        visibility: e.visibility ?? "public",
+        createdAt: e.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async joinCommunity(orgId: string, caller: CallerContext): Promise<{ joined: boolean; role: string }> {
+    const org = this.orgRepo ? await this.orgRepo.findById(orgId) : null;
+    if (!org || org.status !== "approved") {
+      throw notFound("Community not found");
+    }
+
+    if (caller.userId === org.id) {
+      return { joined: true, role: "owner" };
+    }
+
+    const existing = await this.memberRepo.findByOrgAndUser(orgId, caller.userId);
+    if (existing) {
+      return { joined: true, role: existing.role };
+    }
+
+    const profile = await this.profileRepo.findByUserId(caller.userId);
+    const created = await this.memberRepo.create({
+      organisationId: orgId,
+      userId: caller.userId,
+      name: profile?.fullName || caller.email || "Member",
+      email: profile?.email || caller.email || "",
+      role: "member",
+      department: profile?.branch ?? undefined,
+      avatarUrl: profile?.avatarUrl ?? undefined,
+    });
+
+    return { joined: true, role: created.role };
+  }
+
+  async leaveCommunity(orgId: string, caller: CallerContext): Promise<{ joined: boolean }> {
+    const org = this.orgRepo ? await this.orgRepo.findById(orgId) : null;
+    if (!org || org.status !== "approved") {
+      throw notFound("Community not found");
+    }
+
+    if (caller.userId === org.id) {
+      throw badRequest("Organisation owners cannot leave their own community");
+    }
+
+    const existing = await this.memberRepo.findByOrgAndUser(orgId, caller.userId);
+    if (existing) {
+      await this.memberRepo.delete(existing.id);
+    }
+
+    return { joined: false };
+  }
 }

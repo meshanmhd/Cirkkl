@@ -721,3 +721,54 @@ export const listMyCommunitiesOperation: Operation<
   output: ListMyCommunitiesOutputSchema,
   errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "INTERNAL_SERVER_ERROR"],
 };
+
+export const CommunityDetailSchema = PublicCommunityItemSchema.extend({
+  contactEmail: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
+  website: z.string().nullable().optional(),
+  instagramUrl: z.string().nullable().optional(),
+  linkedinUrl: z.string().nullable().optional(),
+  facebookUrl: z.string().nullable().optional(),
+  youtubeUrl: z.string().nullable().optional(),
+  githubUrl: z.string().nullable().optional(),
+  mission: z.string().nullable().optional(),
+  vision: z.string().nullable().optional(),
+  isMember: z.boolean().default(false),
+  membershipRole: z.string().nullable().optional(),
+});
+export type CommunityDetail = z.infer<typeof CommunityDetailSchema>;
+
+export const CommunityEventItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  slug: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  category: z.string().nullable().optional(),
+  organizer: z.string().nullable().optional(),
+  organizerLogoUrl: z.string().nullable().optional(),
+  organizerBannerUrl: z.string().nullable().optional(),
+  image: z.string().nullable().optional(),
+  posterImage: z.string().nullable().optional(),
+  date: z.string().nullable().optional(),
+  time: z.string().nullable().optional(),
+  location: z.string().nullable().optional(),
+  locationType: z.string().nullable().optional(),
+  price: z.union([z.number(), z.string()]).nullable().optional(),
+  status: z.string().optional(),
+  featured: z.boolean().optional(),
+  visibility: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
+});
+export type CommunityEventItem = z.infer<typeof CommunityEventItemSchema>;
+
+export const GetCommunityDetailOutputSchema = z.object({
+  community: CommunityDetailSchema,
+  events: z.array(CommunityEventItemSchema),
+});
+export type GetCommunityDetailOutput = z.infer<typeof GetCommunityDetailOutputSchema>;
+
+export const JoinCommunityOutputSchema = z.object({
+  joined: z.boolean(),
+  role: z.string().nullable().optional(),
+});
+export type JoinCommunityOutput = z.infer<typeof JoinCommunityOutputSchema>;
