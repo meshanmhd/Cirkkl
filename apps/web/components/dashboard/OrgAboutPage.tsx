@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   Building2, Mail, Phone, Globe, MapPin, Upload, X, Eye, Check, Loader2,
-  Compass, Share2, ExternalLink, Camera, Sparkles, Crop, Info
+  Compass, Share2, Camera, Crop, Info, Target, Lightbulb, ArrowUpRight
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
@@ -278,7 +278,6 @@ function isValidContactPhone(raw: string): boolean {
 
 export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
   const router = useRouter();
-  const [about, setAbout] = useState<OrgAbout>(initialAbout);
   const [form, setForm] = useState<FormState>(() => toFormState(initialAbout));
   const [logo, setLogo] = useState<ImageUploadState>({
     file: null,
@@ -541,7 +540,6 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
       }
 
       const res = await api.org.updateAbout(payload);
-      setAbout(res.about);
       setForm(toFormState(res.about));
       setLogo({ file: null, preview: res.about.logoUrl || null, removed: false });
       setBanner({ file: null, preview: res.about.bannerUrl || null, removed: false });
@@ -647,7 +645,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                   </button>
                 </div>
                 {form.category && (
-                  <span className="px-2.5 py-1 rounded-lg bg-[#cfe467]/30 text-[#111111] text-[11px] font-semibold">
+                  <span className="translate-y-2 px-2.5 py-1 rounded-lg bg-[#cfe467]/30 text-[#111111] text-[11px] font-semibold">
                     {form.category}
                   </span>
                 )}
@@ -985,7 +983,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     Official Email Address <span className="text-red-500">*</span>
                   </label>
                   <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
                       <Mail size={15} className="text-[#6E6E73]" />
                     </div>
                     <Input
@@ -1003,7 +1001,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     Contact Number <span className="text-red-500">*</span>
                   </label>
                   <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
                       <Phone size={15} className="text-[#6E6E73]" />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -1022,7 +1020,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     Website URL <span className="text-red-500">*</span>
                   </label>
                   <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
                       <Globe size={15} className="text-[#6E6E73]" />
                     </div>
                     <Input
@@ -1040,7 +1038,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     Location / Address <span className="text-[#9E9EA7] font-normal">(Optional)</span>
                   </label>
                   <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
                       <MapPin size={15} className="text-[#6E6E73]" />
                     </div>
                     <Input
@@ -1062,7 +1060,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                 {SOCIAL_FIELDS.map(({ key, label, placeholder, icon, color }) => (
                   <div key={key} className="flex items-center gap-3">
                     <div
-                      className="w-11 h-11 rounded-xl border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0"
+                      className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0"
                       style={{ color }}
                     >
                       {icon}
@@ -1123,28 +1121,22 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
       {previewOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
           <div
-            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/45 backdrop-blur-sm"
             onClick={() => setPreviewOpen(false)}
           />
-          <div className="relative w-[96vw] max-w-6xl h-[92vh] bg-[#F7F7F8] rounded-[24px] border border-[#E5E5EA] shadow-[0_24px_80px_rgba(0,0,0,0.22)] flex flex-col overflow-hidden">
+          <div className="relative w-[96vw] max-w-6xl h-[92vh] bg-[#F7F7F8] rounded-[24px] border border-[#E5E5EA] shadow-lg flex flex-col overflow-hidden">
             {/* Preview Modal Header */}
-            <div className="px-6 py-4 bg-white border-b border-[#E5E5EA] flex items-center justify-between gap-4 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="px-2.5 py-1 rounded-lg bg-[#cfe467]/30 text-[#111111] text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0">
-                  <Eye size={13} />
-                  User View Preview
-                </span>
-                <p className="text-[14px] font-semibold text-[#111111] truncate">
-                  {form.name || about.name}
-                </p>
-              </div>
+            <div className="px-5 sm:px-6 py-3.5 bg-white border-b border-[#E5E5EA] flex items-center justify-between gap-4 shrink-0">
+              <p className="text-[14px] font-normal text-[#6E6E73]">
+                User Side View
+              </p>
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F5F5F7] text-[#6E6E73] hover:text-[#111111] hover:bg-[#E5E5EA] flex items-center justify-center transition-colors shrink-0"
+                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#6E6E73] hover:text-[#111111] hover:bg-[#E5E5EA] flex items-center justify-center transition-colors shrink-0"
                 aria-label="Close preview"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
 
@@ -1152,45 +1144,49 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
             <div className="flex-1 overflow-y-auto">
               <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6">
                 {/* Hero Cover + Identity Card */}
-                <div className="bg-white rounded-[24px] border border-[#E5E5EA] overflow-hidden shadow-sm">
-                  <div style={{ aspectRatio: `${BANNER_ASPECT}` }} className="w-full bg-[#111111] relative">
+                <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
+                  <div style={{ aspectRatio: `${BANNER_ASPECT}` }} className="w-full bg-[#F5F5F7] relative">
                     {banner.preview ? (
                       <img src={banner.preview} alt="Cover banner" className="w-full h-full object-cover" />
                     ) : (
                       <div
                         className="w-full h-full"
-                        style={{ background: "linear-gradient(135deg, #111111 0%, #2b3315 65%, #cfe467 100%)" }}
+                        style={{ background: "linear-gradient(135deg, #F5F5F7 0%, #E5E5EA 100%)" }}
                       />
                     )}
                   </div>
 
                   <div className="px-6 sm:px-8 pb-7 pt-0">
-                    <div className="-mt-12 mb-4 flex flex-wrap items-end justify-between gap-4">
-                      <Avatar className="w-24 h-24 rounded-2xl border-4 border-white shadow-md bg-white">
+                    <div className="-mt-12 sm:-mt-14 mb-4 flex items-end justify-between gap-4">
+                      <Avatar className="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-white bg-[#F5F5F7] shadow-sm">
                         {logo.preview && <AvatarImage src={logo.preview} alt={form.name} className="object-cover" />}
-                        <AvatarFallback className="bg-[#F5F5F7] text-[#111111] font-bold text-2xl rounded-2xl">
+                        <AvatarFallback className="bg-[#F5F5F7] text-[#6E6E73] font-semibold text-2xl rounded-full">
                           {getInitials(form.name)}
                         </AvatarFallback>
                       </Avatar>
                       {form.category && (
-                        <span className="h-7 inline-flex items-center px-3 bg-[#cfe467] text-[#111111] text-xs font-semibold rounded-lg uppercase tracking-wide">
+                        <span className="translate-y-1.5 h-7 inline-flex items-center px-3 bg-[#F5F5F7] text-[#6E6E73] text-[11px] font-semibold rounded-lg uppercase tracking-wider">
                           {form.category}
                         </span>
                       )}
                     </div>
 
-                    <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight">
+                    <h1 className="text-2xl sm:text-[32px] font-bold text-[#111111] tracking-tight leading-tight">
                       {form.name || "Organisation Name"}
                     </h1>
                     {form.tagline && (
-                      <p className="text-[15px] sm:text-[17px] text-[#6E6E73] font-medium mt-2 leading-relaxed">
+                      <p className="text-[15px] sm:text-[16px] text-[#6E6E73] font-normal mt-2 leading-relaxed max-w-3xl">
                         {form.tagline}
                       </p>
                     )}
                     {form.location && (
-                      <div className="inline-flex items-center gap-1.5 text-[13px] text-[#6E6E73] mt-3">
-                        <MapPin size={14} className="text-[#9E9EA7]" />
-                        <span>{form.location}</span>
+                      <div className="mt-4 pt-4 border-t border-[#F0F0F2] flex flex-wrap items-center gap-4 text-[13px] text-[#6E6E73]">
+                        <span className="inline-flex items-center gap-2 font-medium">
+                          <span className="w-7 h-7 rounded-lg bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                            <MapPin size={13} className="text-[#6E6E73]" strokeWidth={1.6} />
+                          </span>
+                          {form.location}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -1200,10 +1196,11 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
                   {/* Left 2/3: About + Mission & Vision */}
                   <div className="lg:col-span-2 flex flex-col gap-6">
-                    <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6">
-                      <h2 className="text-[16px] font-bold text-[#111111] mb-3">About</h2>
+                    <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 sm:p-7">
+                      <h2 className="text-[16px] font-bold text-[#111111] tracking-tight mb-3">About</h2>
+                      <div className="h-px w-full bg-[#F0F0F2] mb-4" />
                       {form.description ? (
-                        <p className="text-[14px] text-[#333333] whitespace-pre-line leading-relaxed">
+                        <p className="text-[14.5px] text-[#3A3A3C] whitespace-pre-line leading-[1.75]">
                           {form.description}
                         </p>
                       ) : (
@@ -1214,29 +1211,29 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     </div>
 
                     {(form.mission.trim() || form.vision.trim()) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                         {form.mission.trim() && (
-                          <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6">
-                            <div className="flex items-center gap-2 mb-2.5">
-                              <div className="w-8 h-8 rounded-[8px] bg-[#cfe467]/30 flex items-center justify-center text-[#111111]">
-                                <Compass size={15} />
+                          <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center text-[#6E6E73] shrink-0">
+                                <Target size={16} strokeWidth={1.6} />
                               </div>
-                              <h3 className="text-[15px] font-bold text-[#111111]">Our Mission</h3>
+                              <h3 className="text-[15px] font-bold text-[#111111] tracking-tight">Our Mission</h3>
                             </div>
-                            <p className="text-[14px] text-[#333333] whitespace-pre-line leading-relaxed">
+                            <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
                               {form.mission}
                             </p>
                           </div>
                         )}
                         {form.vision.trim() && (
-                          <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6">
-                            <div className="flex items-center gap-2 mb-2.5">
-                              <div className="w-8 h-8 rounded-[8px] bg-[#F5F5F7] border border-[#E5E5EA] flex items-center justify-center text-[#111111]">
-                                <Sparkles size={15} />
+                          <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center text-[#6E6E73] shrink-0">
+                                <Lightbulb size={16} strokeWidth={1.6} />
                               </div>
-                              <h3 className="text-[15px] font-bold text-[#111111]">Our Vision</h3>
+                              <h3 className="text-[15px] font-bold text-[#111111] tracking-tight">Our Vision</h3>
                             </div>
-                            <p className="text-[14px] text-[#333333] whitespace-pre-line leading-relaxed">
+                            <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
                               {form.vision}
                             </p>
                           </div>
@@ -1247,19 +1244,19 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
 
                   {/* Right 1/3: Contact + Social Links */}
                   <div className="flex flex-col gap-6">
-                    <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-4">
-                      <h2 className="text-[15px] font-bold text-[#111111]">Contact Information</h2>
+                    <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
+                      <h2 className="text-[15px] font-bold text-[#111111] tracking-tight">Contact Information</h2>
                       {!form.contactEmail && !form.phone && !form.website && !form.location ? (
                         <p className="text-[13px] text-[#9E9EA7] italic">No contact details added yet.</p>
                       ) : (
-                        <div className="flex flex-col gap-3.5">
+                        <div className="flex flex-col gap-1">
                           {form.contactEmail && (
                             <a
                               href={`mailto:${form.contactEmail}`}
-                              className="flex items-center gap-3 text-[13px] text-[#111111] hover:opacity-75 transition-opacity"
+                              className="-mx-2 px-2 py-2 rounded-xl flex items-center gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors"
                             >
-                              <div className="w-8 h-8 rounded-[8px] border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
-                                <Mail size={13} className="text-[#6E6E73]" />
+                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                                <Mail size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
                               </div>
                               <span className="truncate font-medium">{form.contactEmail}</span>
                             </a>
@@ -1267,10 +1264,10 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                           {form.phone && (
                             <a
                               href={`tel:${form.phone}`}
-                              className="flex items-center gap-3 text-[13px] text-[#111111] hover:opacity-75 transition-opacity"
+                              className="-mx-2 px-2 py-2 rounded-xl flex items-center gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors"
                             >
-                              <div className="w-8 h-8 rounded-[8px] border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
-                                <Phone size={13} className="text-[#6E6E73]" />
+                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                                <Phone size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
                               </div>
                               <span className="truncate font-medium">{form.phone}</span>
                             </a>
@@ -1280,23 +1277,23 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                               href={normalizeUrl(form.website)}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="flex items-center gap-3 text-[13px] text-[#111111] hover:opacity-75 transition-opacity"
+                              className="-mx-2 px-2 py-2 rounded-xl flex items-center gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors"
                             >
-                              <div className="w-8 h-8 rounded-[8px] border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
-                                <Globe size={13} className="text-[#6E6E73]" />
+                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                                <Globe size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
                               </div>
                               <span className="truncate font-medium flex-1">
                                 {form.website.replace(/^https?:\/\/(www\.)?/i, "")}
                               </span>
-                              <ExternalLink size={12} className="text-[#9E9EA7] shrink-0" />
+                              <ArrowUpRight size={13} className="text-[#9E9EA7] shrink-0" />
                             </a>
                           )}
                           {form.location && (
-                            <div className="flex items-start gap-3 text-[13px] text-[#111111]">
-                              <div className="w-8 h-8 rounded-[8px] border border-[#E5E5EA] bg-[#F7F7F8] flex items-center justify-center shrink-0">
-                                <MapPin size={13} className="text-[#6E6E73]" />
+                            <div className="-mx-2 px-2 py-2 rounded-xl flex items-start gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors">
+                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                                <MapPin size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
                               </div>
-                              <span className="font-medium leading-snug pt-1">{form.location}</span>
+                              <span className="font-medium leading-snug pt-1.5">{form.location}</span>
                             </div>
                           )}
                         </div>
@@ -1304,20 +1301,20 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     </div>
 
                     {activeSocials.length > 0 && (
-                      <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3.5">
-                        <h2 className="text-[15px] font-bold text-[#111111]">Social Links</h2>
-                        <div className="flex flex-col gap-2.5">
+                      <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
+                        <h2 className="text-[15px] font-bold text-[#111111] tracking-tight">Social Links</h2>
+                        <div className="flex flex-col gap-1">
                           {activeSocials.map(({ key, label, icon, color }) => (
                             <a
                               key={key}
                               href={normalizeUrl(form[key])}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-[#E5E5EA] hover:bg-[#F7F7F8] transition-colors"
+                              className="-mx-2 px-2 py-2 rounded-xl flex items-center justify-between gap-3 hover:bg-[#F7F7F8] transition-colors"
                             >
                               <div className="flex items-center gap-3 min-w-0">
                                 <div
-                                  className="w-8 h-8 rounded-[8px] bg-[#F7F7F8] border border-[#E5E5EA] flex items-center justify-center shrink-0"
+                                  className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0"
                                   style={{ color }}
                                 >
                                   {icon}
@@ -1329,7 +1326,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                                   </p>
                                 </div>
                               </div>
-                              <ExternalLink size={12} className="text-[#9E9EA7] shrink-0" />
+                              <ArrowUpRight size={13} className="text-[#9E9EA7] shrink-0" />
                             </a>
                           ))}
                         </div>
