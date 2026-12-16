@@ -663,7 +663,7 @@ export type PublicCommunityItem = z.infer<typeof PublicCommunityItemSchema>;
 export const ListCommunitiesInputSchema = PaginationQuerySchema.extend({
   search: z.string().optional(),
   category: z.string().optional(),
-  verifiedFilter: z.enum(["all", "verified", "independent"]).default("all"),
+  verifiedFilter: z.enum(["all", "verified", "independent", "joined"]).default("all"),
   sort: z.enum(["popular", "recent", "alphabetical"]).default("popular"),
   limit: z.coerce.number().int().min(1).max(100).default(24),
 });
@@ -686,4 +686,38 @@ export const listCommunitiesOperation: Operation<
   input: ListCommunitiesInputSchema,
   output: ListCommunitiesOutputSchema,
   errorCodes: ["BAD_REQUEST", "INTERNAL_SERVER_ERROR"],
+};
+
+export const MyCommunityItemSchema = PublicCommunityItemSchema.extend({
+  relation: z.enum(["joined", "managing"]),
+  membershipRole: z.string(),
+});
+export type MyCommunityItem = z.infer<typeof MyCommunityItemSchema>;
+
+export const ListMyCommunitiesInputSchema = PaginationQuerySchema.extend({
+  relation: z.enum(["all", "joined", "managing"]).default("all"),
+  search: z.string().optional(),
+  category: z.string().optional(),
+  sort: z.enum(["recent", "alphabetical", "popular", "events"]).default("recent"),
+  limit: z.coerce.number().int().min(1).max(100).default(24),
+});
+export type ListMyCommunitiesInput = z.infer<typeof ListMyCommunitiesInputSchema>;
+
+export const ListMyCommunitiesOutputSchema = z.object({
+  items: z.array(MyCommunityItemSchema),
+  meta: PaginationMetaSchema,
+});
+export type ListMyCommunitiesOutput = z.infer<typeof ListMyCommunitiesOutputSchema>;
+
+export const listMyCommunitiesOperation: Operation<
+  typeof ListMyCommunitiesInputSchema,
+  typeof ListMyCommunitiesOutputSchema
+> = {
+  name: "communities.mine",
+  method: "GET",
+  path: "/api/v1/communities/mine",
+  auth: "user",
+  input: ListMyCommunitiesInputSchema,
+  output: ListMyCommunitiesOutputSchema,
+  errorCodes: ["BAD_REQUEST", "UNAUTHORIZED", "INTERNAL_SERVER_ERROR"],
 };

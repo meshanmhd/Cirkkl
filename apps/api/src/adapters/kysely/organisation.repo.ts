@@ -85,13 +85,108 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     return this.findById(ownerId);
   }
 
+  private async enrichAndSortCommunities<T extends Organisation>(
+    items: T[],
+    sort: "popular" | "recent" | "alphabetical" | "events" = "popular"
+  ): Promise<Array<T & { memberCount: number; eventCount: number }>> {
+    const orgIds = items.map((r) => r.id);
+    const memberCountMap = new Map<string, number>();
+    const eventCountMap = new Map<string, number>();
+    const lastActivityMap = new Map<string, number>();
+
+    if (orgIds.length > 0) {
+      const [memberCounts, eventCounts] = await Promise.all([
+        this.db
+          .selectFrom("members")
+          .select(["org_id", sql<number>`count(*)`.as("count")])
+          .where("org_id", "in", orgIds)
+          .groupBy("org_id")
+          .execute()
+          .catch(() => []),
+        this.db
+          .selectFrom("events")
+          .select([
+            "org_id",
+            sql<number>`count(*)`.as("count"),
+            sql<string>`max(created_at)`.as("last_activity"),
+          ])
+          .where("org_id", "in", orgIds)
+          .where("status", "=", "published")
+          .where((eb) => eb.or([eb("visibility", "is", null), eb("visibility", "!=", "private")]))
+          .groupBy("org_id")
+          .execute()
+          .catch(() => []),
+      ]);
+      for (const c of memberCounts) {
+        if (c?.org_id) {
+          memberCountMap.set(c.org_id, Number(c.count ?? 0));
+        }
+      }
+      for (const c of eventCounts) {
+        if (c?.org_id) {
+          eventCountMap.set(c.org_id, Number(c.count ?? 0));
+          if (c.last_activity) {
+            lastActivityMap.set(c.org_id, new Date(c.last_activity).getTime());
+          }
+        }
+      }
+    }
+
+    const enriched = items.map((item) => ({
+      ...item,
+      memberCount: memberCountMap.get(item.id) ?? 0,
+      eventCount: eventCountMap.get(item.id) ?? 0,
+      _lastActivity: Math.max(
+        lastActivityMap.get(item.id) ?? 0,
+        item.createdAt.getTime()
+      ),
+    }));
+
+    enriched.sort((a, b) => {
+      if (sort === "alphabetical") {
+        return a.name.localeCompare(b.name);
+      }
+      if (sort === "recent") {
+        return b._lastActivity - a._lastActivity;
+      }
+      if (sort === "events") {
+        if (b.eventCount !== a.eventCount) {
+          return b.eventCount - a.eventCount;
+        }
+        return b._lastActivity - a._lastActivity;
+      }
+      if (b.memberCount !== a.memberCount) {
+        return b.memberCount - a.memberCount;
+      }
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+
+    return enriched.map(({ _lastActivity: _, ...rest }) => rest as unknown as T & { memberCount: number; eventCount: number });
+  }
+
+  private paginateCommunities<T>(items: T[], page: number, limit: number) {
+    const offset = (page - 1) * limit;
+    const total = items.length;
+    const totalPages = Math.ceil(total / limit);
+    return {
+      items: items.slice(offset, offset + limit),
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    };
+  }
+
   async findPublicCommunities(filters?: {
     search?: string;
     category?: string;
-    verifiedFilter?: "all" | "verified" | "independent";
+    verifiedFilter?: "all" | "verified" | "independent" | "joined";
     sort?: "popular" | "recent" | "alphabetical";
     page?: number;
     limit?: number;
+    callerUserId?: string;
   }): Promise<{
     items: Array<Organisation & { memberCount: number; eventCount: number }>;
     total: number;
@@ -104,7 +199,6 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     await this.ensureAboutSchema();
     const page = filters?.page ?? 1;
     const limit = filters?.limit ?? 24;
-    const offset = (page - 1) * limit;
 
     let query = this.db
       .selectFrom("organisations")
@@ -120,6 +214,23 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     } else if (filters?.verifiedFilter === "independent") {
       query = query.where((eb: any) =>
         eb.or([eb("ckl_verified", "=", false), eb("ckl_verified", "is", null)])
+      );
+    } else if (filters?.verifiedFilter === "joined") {
+      if (!filters.callerUserId) {
+        return this.paginateCommunities([], page, limit);
+      }
+      const userId = filters.callerUserId;
+      const memberRows = await this.db
+        .selectFrom("members")
+        .select("org_id")
+        .where((eb) => eb.or([eb("user_id", "=", userId), eb("id", "=", userId)]))
+        .execute()
+        .catch(() => []);
+      const joinedOrgIds = memberRows.map((r) => r.org_id).filter(Boolean);
+      query = query.where((eb: any) =>
+        joinedOrgIds.length > 0
+          ? eb.or([eb("id", "=", userId), eb("id", "in", joinedOrgIds)])
+          : eb("id", "=", userId)
       );
     }
 
@@ -137,75 +248,111 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     }
 
     const rows = await query.execute();
-    const orgIds = rows.map((r: any) => r.id);
+    const mapped = rows.map((r: any) => this.mapRow(r));
+    const enriched = await this.enrichAndSortCommunities(mapped, filters?.sort ?? "recent");
+    return this.paginateCommunities(enriched, page, limit);
+  }
 
-    const memberCountMap = new Map<string, number>();
-    const eventCountMap = new Map<string, number>();
-    if (orgIds.length > 0) {
-      const [memberCounts, eventCounts] = await Promise.all([
-        this.db
-          .selectFrom("members")
-          .select(["org_id", sql<number>`count(*)`.as("count")])
-          .where("org_id", "in", orgIds)
-          .groupBy("org_id")
-          .execute()
-          .catch(() => []),
-        this.db
-          .selectFrom("events")
-          .select(["org_id", sql<number>`count(*)`.as("count")])
-          .where("org_id", "in", orgIds)
-          .where("status", "=", "published")
-          .where((eb) => eb.or([eb("visibility", "is", null), eb("visibility", "!=", "private")]))
-          .groupBy("org_id")
-          .execute()
-          .catch(() => []),
-      ]);
-      for (const c of memberCounts) {
-        if (c?.org_id) {
-          memberCountMap.set(c.org_id, Number(c.count ?? 0));
-        }
+  async findUserCommunities(
+    userId: string,
+    filters?: {
+      relation?: "all" | "joined" | "managing";
+      search?: string;
+      category?: string;
+      sort?: "recent" | "alphabetical" | "popular" | "events";
+      page?: number;
+      limit?: number;
+    }
+  ): Promise<{
+    items: Array<
+      Organisation & {
+        memberCount: number;
+        eventCount: number;
+        relation: "joined" | "managing";
+        membershipRole: string;
       }
-      for (const c of eventCounts) {
-        if (c?.org_id) {
-          eventCountMap.set(c.org_id, Number(c.count ?? 0));
-        }
+    >;
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+  }> {
+    await this.ensureAboutSchema();
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 24;
+    const MANAGING_ROLES = new Set(["ceo", "lead", "co-lead", "owner"]);
+
+    const memberRows = await this.db
+      .selectFrom("members")
+      .select(["org_id", "role"])
+      .where((eb) => eb.or([eb("user_id", "=", userId), eb("id", "=", userId)]))
+      .execute()
+      .catch(() => []);
+
+    const roleByOrgId = new Map<string, { relation: "joined" | "managing"; membershipRole: string }>();
+    for (const row of memberRows) {
+      if (!row.org_id) continue;
+      const normalizedRole = (row.role || "member").toLowerCase();
+      const relation: "joined" | "managing" = MANAGING_ROLES.has(normalizedRole) ? "managing" : "joined";
+      const existing = roleByOrgId.get(row.org_id);
+      if (!existing || (existing.relation === "joined" && relation === "managing")) {
+        roleByOrgId.set(row.org_id, {
+          relation,
+          membershipRole: row.role || "member",
+        });
       }
     }
 
-    const enriched = rows.map((r: any) => ({
-      ...this.mapRow(r),
-      memberCount: memberCountMap.get(r.id) ?? 0,
-      eventCount: eventCountMap.get(r.id) ?? 0,
-    }));
+    const memberOrgIds = Array.from(roleByOrgId.keys());
+    let query = this.db
+      .selectFrom("organisations")
+      .selectAll()
+      .where("is_approved", "=", true)
+      .where((eb: any) =>
+        memberOrgIds.length > 0
+          ? eb.or([eb("id", "=", userId), eb("id", "in", memberOrgIds)])
+          : eb("id", "=", userId)
+      );
 
-    const sort = filters?.sort ?? "popular";
-    enriched.sort((a, b) => {
-      if (sort === "alphabetical") {
-        return a.name.localeCompare(b.name);
-      }
-      if (sort === "recent") {
-        return b.createdAt.getTime() - a.createdAt.getTime();
-      }
-      // popular
-      if (b.memberCount !== a.memberCount) {
-        return b.memberCount - a.memberCount;
-      }
-      return b.createdAt.getTime() - a.createdAt.getTime();
+    if (filters?.category && filters.category.toLowerCase() !== "all") {
+      query = query.where(sql`lower(category)`, "=", filters.category.toLowerCase());
+    }
+
+    if (filters?.search && filters.search.trim()) {
+      const pattern = `%${filters.search.trim()}%`;
+      query = query.where((eb: any) =>
+        eb.or([
+          eb("name", "ilike", pattern),
+          eb("tagline", "ilike", pattern),
+          eb("description", "ilike", pattern),
+          eb("category", "ilike", pattern),
+          eb("location", "ilike", pattern),
+        ])
+      );
+    }
+
+    const rows = await query.execute();
+    let mapped = rows.map((r: any) => {
+      const org = this.mapRow(r);
+      const isOwner = org.id === userId;
+      const memberMeta = roleByOrgId.get(org.id);
+      const relation: "joined" | "managing" = isOwner ? "managing" : memberMeta?.relation ?? "joined";
+      const membershipRole = isOwner ? "owner" : memberMeta?.membershipRole ?? "member";
+      return {
+        ...org,
+        relation,
+        membershipRole,
+      };
     });
 
-    const total = enriched.length;
-    const totalPages = Math.ceil(total / limit);
-    const items = enriched.slice(offset, offset + limit);
+    if (filters?.relation === "joined" || filters?.relation === "managing") {
+      mapped = mapped.filter((item) => item.relation === filters.relation);
+    }
 
-    return {
-      items,
-      total,
-      page,
-      limit,
-      totalPages,
-      hasNextPage: page < totalPages,
-      hasPreviousPage: page > 1,
-    };
+    const enriched = await this.enrichAndSortCommunities(mapped, filters?.sort ?? "recent");
+    return this.paginateCommunities(enriched, page, limit);
   }
 
   async create(data: Omit<Organisation, "id" | "createdAt" | "updatedAt">): Promise<Organisation> {

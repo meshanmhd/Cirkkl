@@ -1,14 +1,24 @@
 import { Hono } from "hono";
-import { ListCommunitiesInputSchema } from "@cirkkl/contracts";
+import { ListCommunitiesInputSchema, ListMyCommunitiesInputSchema } from "@cirkkl/contracts";
 import { OrgService } from "../services/org.service";
+import { requireUser } from "./middleware/auth";
 
 export function createCommunitiesRoutes(orgService: OrgService) {
   const router = new Hono();
 
   router.get("/", async (c) => {
+    const caller = c.get("caller");
     const query = c.req.query();
     const parsed = ListCommunitiesInputSchema.parse(query);
-    const result = await orgService.listPublicCommunities(parsed);
+    const result = await orgService.listPublicCommunities(parsed, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/mine", requireUser(), async (c) => {
+    const caller = c.get("caller");
+    const query = c.req.query();
+    const parsed = ListMyCommunitiesInputSchema.parse(query);
+    const result = await orgService.listMyCommunities(parsed, caller);
     return c.json(result, 200);
   });
 

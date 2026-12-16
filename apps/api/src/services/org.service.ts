@@ -958,14 +958,17 @@ export class OrgService {
     };
   }
 
-  async listPublicCommunities(input: {
-    search?: string;
-    category?: string;
-    verifiedFilter?: "all" | "verified" | "independent";
-    sort?: "popular" | "recent" | "alphabetical";
-    page?: number;
-    limit?: number;
-  }): Promise<any> {
+  async listPublicCommunities(
+    input: {
+      search?: string;
+      category?: string;
+      verifiedFilter?: "all" | "verified" | "independent" | "joined";
+      sort?: "popular" | "recent" | "alphabetical";
+      page?: number;
+      limit?: number;
+    },
+    caller?: CallerContext
+  ): Promise<any> {
     if (!this.orgRepo?.findPublicCommunities) {
       return {
         items: [],
@@ -980,7 +983,10 @@ export class OrgService {
       };
     }
 
-    const res = await this.orgRepo.findPublicCommunities(input);
+    const res = await this.orgRepo.findPublicCommunities({
+      ...input,
+      callerUserId: caller?.userId,
+    });
     return {
       items: res.items.map((org) => ({
         id: org.id,
@@ -995,6 +1001,60 @@ export class OrgService {
         eventCount: org.eventCount,
         cklVerified: Boolean(org.cklVerified),
         createdAt: org.createdAt.toISOString(),
+      })),
+      meta: {
+        total: res.total,
+        page: res.page,
+        limit: res.limit,
+        totalPages: res.totalPages,
+        hasNextPage: res.hasNextPage,
+        hasPreviousPage: res.hasPreviousPage,
+      },
+    };
+  }
+
+  async listMyCommunities(
+    input: {
+      relation?: "all" | "joined" | "managing";
+      search?: string;
+      category?: string;
+      sort?: "recent" | "alphabetical" | "popular" | "events";
+      page?: number;
+      limit?: number;
+    },
+    caller: CallerContext
+  ): Promise<any> {
+    if (!this.orgRepo?.findUserCommunities) {
+      return {
+        items: [],
+        meta: {
+          total: 0,
+          page: input.page ?? 1,
+          limit: input.limit ?? 24,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+    }
+
+    const res = await this.orgRepo.findUserCommunities(caller.userId, input);
+    return {
+      items: res.items.map((org) => ({
+        id: org.id,
+        name: org.name,
+        logoUrl: org.logoUrl ?? null,
+        bannerUrl: org.bannerUrl ?? null,
+        tagline: org.tagline ?? null,
+        description: org.description ?? null,
+        category: org.category ?? null,
+        location: org.location ?? null,
+        memberCount: org.memberCount,
+        eventCount: org.eventCount,
+        cklVerified: Boolean(org.cklVerified),
+        createdAt: org.createdAt.toISOString(),
+        relation: org.relation,
+        membershipRole: org.membershipRole,
       })),
       meta: {
         total: res.total,
