@@ -563,41 +563,51 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
 
   const activeSocials = SOCIAL_FIELDS.filter((s) => Boolean(form[s.key]?.trim()));
 
+  const renderActionButtons = (mobile = false) => (
+    <>
+      <button
+        type="button"
+        onClick={() => setPreviewOpen(true)}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all ${
+          mobile ? "h-10 w-full px-3" : "px-3 py-1.5 rounded-[8px]"
+        }`}
+      >
+        <Eye size={13} />
+        Preview
+      </button>
+      <button
+        type="button"
+        onClick={handleSave}
+        disabled={saving}
+        className={`inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 disabled:opacity-50 ${
+          mobile ? "h-10 w-full px-3 rounded-[10px]" : "px-3.5 py-1.5 rounded-[8px]"
+        }`}
+        style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+      >
+        {saving ? (
+          <>
+            <Loader2 size={13} className="animate-spin" />
+            Saving...
+          </>
+        ) : savedNotice ? (
+          <>
+            <Check size={13} />
+            Saved
+          </>
+        ) : (
+          "Save Changes"
+        )}
+      </button>
+    </>
+  );
+
   return (
-    <div className="min-h-screen w-full min-w-0 bg-[#F7F7F8] flex flex-col items-center -mt-6 md:-mt-8">
-      {/* Sticky Topbar (matching Event Details Header) */}
-      <div className="sticky top-[56px] z-20 w-full max-w-7xl mx-auto px-0 sm:px-2 pt-6 pb-2 bg-[#F7F7F8]">
-        <div className="bg-white rounded-[20px] border border-[#E5E5EA] px-4 py-3 md:py-0 md:h-[64px] flex items-center justify-end gap-2 shadow-sm">
+    <div className="min-h-screen w-full min-w-0 bg-[#F7F7F8] flex flex-col items-center lg:-mt-8">
+      {/* Sticky Topbar (Desktop) */}
+      <div className="hidden lg:block sticky top-[56px] z-20 w-full max-w-7xl mx-auto px-0 sm:px-2 pt-6 pb-2 bg-[#F7F7F8]">
+        <div className="bg-white rounded-[20px] border border-[#E5E5EA] px-4 h-[64px] flex items-center justify-end gap-2 shadow-sm">
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setPreviewOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all"
-            >
-              <Eye size={13} />
-              Preview
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 disabled:opacity-50"
-              style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
-            >
-              {saving ? (
-                <>
-                  <Loader2 size={13} className="animate-spin" />
-                  Saving...
-                </>
-              ) : savedNotice ? (
-                <>
-                  <Check size={13} />
-                  Saved
-                </>
-              ) : (
-                "Save Changes"
-              )}
-            </button>
+            {renderActionButtons(false)}
           </div>
         </div>
         {error && (
@@ -610,8 +620,20 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
         )}
       </div>
 
+      {/* Mobile Validation Error Banner (only renders when error exists) */}
+      {error && (
+        <div className="lg:hidden sticky top-[56px] z-20 w-full max-w-7xl mx-auto pt-4 bg-[#F7F7F8]">
+          <div className="px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-[13px] font-medium flex items-center justify-between gap-3 shadow-sm">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError("")} className="text-red-500 hover:text-red-700 shrink-0">
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Content: Profile-style 30% Sticky Sidebar + 70% Section Cards */}
-      <div className="flex flex-col lg:flex-row gap-6 max-w-7xl mx-auto w-full px-0 sm:px-2 pt-3 pb-20 items-start min-w-0">
+      <div className="flex flex-col lg:flex-row gap-5 lg:gap-6 max-w-7xl mx-auto w-full px-0 sm:px-2 lg:pt-3 pb-4 lg:pb-20 items-start min-w-0">
         {/* Left 30%: Sticky Identity Card + Nav */}
         <aside className="w-full lg:w-[30%] shrink-0 lg:sticky lg:top-[138px] flex flex-col gap-4">
           <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
@@ -666,7 +688,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
             </div>
           </div>
 
-          <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex lg:flex-col gap-1 overflow-x-auto">
+          <div className="hidden lg:flex lg:flex-col bg-white rounded-[20px] border border-[#E5E5EA] p-2 gap-1">
             {SECTIONS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -1113,6 +1135,11 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                 </div>
               </div>
             </SectionCard>
+          </div>
+
+          {/* Mobile Bottom Action Card (after scrolling all sections) */}
+          <div className="lg:hidden bg-white rounded-[20px] border border-[#E5E5EA] p-2.5 grid grid-cols-2 gap-2.5">
+            {renderActionButtons(true)}
           </div>
         </div>
       </div>
