@@ -8,6 +8,8 @@ const FALLBACK_SETTINGS: OrgSettings = {
   name: "Community",
   visibility: "public",
   hiddenFromDiscovery: false,
+  isArchived: false,
+  archivedAt: null,
   isDisabled: false,
   disabledAt: null,
   joiningMethod: "direct",

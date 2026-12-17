@@ -46,9 +46,7 @@ export function GeneralSettingsSection({
               {savingKeys.visibility && <SavingText />}
             </div>
             <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-              {settings.visibility === "private"
-                ? "Private communities restrict internal events, announcements, and members to approved members."
-                : "Public communities allow anyone to view basic details and public content."}
+              Control whether non-members can view posts and events.
             </p>
           </div>
 
@@ -93,12 +91,12 @@ export function GeneralSettingsSection({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="text-[14px] font-semibold text-[#111111]">
-                Hidden from Discovery
+                Hide from Discovery
               </p>
               {savingKeys.hiddenFromDiscovery && <SavingText />}
             </div>
             <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-              Exclude this community from public search and discovery listings while keeping direct links working.
+              Exclude this community from public search and listings.
             </p>
           </div>
 

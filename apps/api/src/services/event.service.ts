@@ -174,6 +174,15 @@ export class EventService {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required to create events");
     }
+    if (this.orgRepo) {
+      const org = await this.orgRepo.findById(caller.orgId);
+      if (org?.isArchived) {
+        throw badRequest("This community is archived. Unarchive it before hosting new events.");
+      }
+      if (org?.isDisabled) {
+        throw badRequest("This community is disabled. Reactivate it before hosting new events.");
+      }
+    }
 
     const normDate = parseDateStr(input.date);
     const normEndDate = parseDateStr(input.endDate);

@@ -736,6 +736,7 @@ export const CommunityDetailSchema = PublicCommunityItemSchema.extend({
   vision: z.string().nullable().optional(),
   isMember: z.boolean().default(false),
   membershipRole: z.string().nullable().optional(),
+  isArchived: z.boolean().default(false),
   isDisabled: z.boolean().default(false),
   joiningMethod: z.enum(["direct", "request"]).default("direct"),
   registrationsEnabled: z.boolean().default(true),
@@ -879,7 +880,6 @@ export const ORG_PERMISSION_KEYS = [
   "events.scan_attendance",
   "announcements.view",
   "announcements.create",
-  "announcements.edit",
   "announcements.delete",
   "members.view",
   "members.invite",
@@ -888,7 +888,6 @@ export const ORG_PERMISSION_KEYS = [
   "community.edit_about",
   "community.manage_settings",
   "community.manage_join_requests",
-  "community.view_logs",
 ] as const;
 
 export const OrgPermissionSchema = z.enum(ORG_PERMISSION_KEYS);
@@ -899,6 +898,8 @@ export const OrgSettingsSchema = z.object({
   name: z.string(),
   visibility: OrgVisibilitySchema.default("public"),
   hiddenFromDiscovery: z.boolean().default(false),
+  isArchived: z.boolean().default(false),
+  archivedAt: z.string().nullable().optional(),
   isDisabled: z.boolean().default(false),
   disabledAt: z.string().nullable().optional(),
   joiningMethod: OrgJoiningMethodSchema.default("direct"),
@@ -1041,6 +1042,13 @@ export const ListOrgActivityLogsOutputSchema = z.object({
 });
 export type ListOrgActivityLogsOutput = z.infer<typeof ListOrgActivityLogsOutputSchema>;
 
+export const ToggleArchiveCommunityOutputSchema = z.object({
+  success: z.boolean(),
+  isArchived: z.boolean(),
+  archivedAt: z.string().nullable(),
+});
+export type ToggleArchiveCommunityOutput = z.infer<typeof ToggleArchiveCommunityOutputSchema>;
+
 export const ToggleDisableCommunityOutputSchema = z.object({
   success: z.boolean(),
   isDisabled: z.boolean(),
@@ -1049,8 +1057,7 @@ export const ToggleDisableCommunityOutputSchema = z.object({
 export type ToggleDisableCommunityOutput = z.infer<typeof ToggleDisableCommunityOutputSchema>;
 
 export const DeleteCommunityInputSchema = z.object({
-  confirmName: z.string().trim().min(1, "Please enter the community name to confirm"),
-  confirmPhrase: z.string().trim().min(1, "Please type DELETE to confirm"),
+  confirmText: z.string().trim().min(1, "Please enter the confirmation text"),
 });
 export type DeleteCommunityInput = z.infer<typeof DeleteCommunityInputSchema>;
 

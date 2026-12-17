@@ -562,6 +562,9 @@ export class OrgService {
     }
 
     const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+    if (org?.isArchived) {
+      throw badRequest("This community is archived and cannot invite members");
+    }
     if (org?.isDisabled) {
       throw badRequest("This community is currently disabled");
     }
@@ -1088,8 +1091,8 @@ export class OrgService {
     }
 
     const isOwner = Boolean(caller?.userId && caller.userId === org.id);
-    if (org.isDisabled && !isOwner) {
-      throw forbidden("This community is currently disabled");
+    if (org.isArchived && !isOwner) {
+      throw forbidden("This community is archived");
     }
 
     const [membersRes, eventsRes, membership, announcements, latestJoinRequest] = await Promise.all([
@@ -1111,9 +1114,9 @@ export class OrgService {
     const coreMembersRaw = isPrivateRestricted
       ? []
       : (membersRes.items || []).filter((m) => {
-          const normalized = (m.role || "member").toLowerCase();
-          return normalized !== "member" && normalized !== "admin" && m.userId !== org.id;
-        });
+        const normalized = (m.role || "member").toLowerCase();
+        return normalized !== "member" && normalized !== "admin" && m.userId !== org.id;
+      });
 
     const coreMembers = await Promise.all(
       coreMembersRaw.map(async (m) => {
@@ -1135,11 +1138,11 @@ export class OrgService {
     const visibleEvents = isPrivateRestricted
       ? []
       : (eventsRes.items || []).filter((ev) => {
-          if (ev.visibility === "private") {
-            return isMember;
-          }
-          return ev.visibility !== "unlisted";
-        });
+        if (ev.visibility === "private") {
+          return isMember;
+        }
+        return ev.visibility !== "unlisted";
+      });
 
     const visibleAnnouncements = isPrivateRestricted ? [] : announcements;
 
@@ -1167,6 +1170,7 @@ export class OrgService {
         eventCount: visibleEvents.length,
         cklVerified: Boolean(org.cklVerified),
         visibility: org.visibility === "private" ? "private" : "public",
+        isArchived: Boolean(org.isArchived),
         isDisabled: Boolean(org.isDisabled),
         joiningMethod: org.joiningMethod === "request" ? "request" : "direct",
         registrationsEnabled: org.registrationsEnabled !== false,
@@ -1246,6 +1250,9 @@ export class OrgService {
       throw badRequest("Announcements are not supported");
     }
     const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+    if (org?.isArchived) {
+      throw badRequest("This community is archived and cannot invite members");
+    }
     if (org?.isDisabled) {
       throw badRequest("This community is currently disabled");
     }
@@ -1322,6 +1329,9 @@ export class OrgService {
     const org = this.orgRepo ? await this.orgRepo.findById(orgId) : null;
     if (!org || org.status !== "approved") {
       throw notFound("Community not found");
+    }
+    if (org.isArchived) {
+      throw forbidden("This community is archived and not accepting new members");
     }
     if (org.isDisabled) {
       throw forbidden("This community is currently disabled and not accepting new members");
@@ -1485,6 +1495,8 @@ export class OrgService {
       name: org.name,
       visibility: org.visibility === "private" ? ("private" as const) : ("public" as const),
       hiddenFromDiscovery: Boolean(org.hiddenFromDiscovery),
+      isArchived: Boolean(org.isArchived),
+      archivedAt: org.archivedAt ? org.archivedAt.toISOString() : null,
       isDisabled: Boolean(org.isDisabled),
       disabledAt: org.disabledAt ? org.disabledAt.toISOString() : null,
       joiningMethod: org.joiningMethod === "request" ? ("request" as const) : ("direct" as const),
@@ -1895,8 +1907,17 @@ export class OrgService {
     if (!existing) {
       throw notFound("Role not found");
     }
-    if (existing.isSystem) {
-      throw badRequest("Built-in system roles cannot be deleted");
+    if (existing.slug === "owner") {
+      throw badRequest("The Owner role cannot be deleted");
+    }
+    if (existing.slug === "member") {
+      throw badRequest("The default Member role cannot be deleted");
+    }
+    const org = await this.orgRepo.findById(caller.orgId!);
+    if (org?.defaultRole && existing.slug === org.defaultRole.toLowerCase()) {
+      throw badRequest(
+        `Cannot delete "${existing.name}" while it is set as the default member role. Change the default role first.`
+      );
     }
     const assignedMembers = await this.memberRepo.findManyByOrg(
       caller.orgId!,
@@ -1926,7 +1947,7 @@ export class OrgService {
     caller: CallerContext,
     filters?: { action?: string; search?: string; page?: number; limit?: number }
   ): Promise<{ items: any[]; meta: any }> {
-    await this.assertOrgPermission(caller, "community.view_logs");
+    await this.assertOrgPermission(caller, "community.manage_settings");
     if (!this.orgRepo?.listActivityLogs) {
       return {
         items: [],
@@ -1957,6 +1978,73 @@ export class OrgService {
         hasNextPage: res.hasNextPage,
         hasPreviousPage: res.hasPreviousPage,
       },
+    };
+  }
+
+  async archiveCommunity(
+    caller: CallerContext
+  ): Promise<{ success: boolean; isArchived: boolean; archivedAt: string | null }> {
+    await this.assertOrgPermission(caller, "community.manage_settings");
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const org = await this.orgRepo.findById(caller.orgId!);
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+
+    const now = new Date();
+    const updated = await this.orgRepo.update(caller.orgId!, {
+      isArchived: true,
+      archivedAt: now,
+      settingsUpdatedAt: now,
+    });
+
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "community.archived",
+      `Archived community "${org.name}"`,
+      { targetType: "organisation", targetId: caller.orgId! }
+    );
+
+    return {
+      success: true,
+      isArchived: Boolean(updated.isArchived),
+      archivedAt: updated.archivedAt ? updated.archivedAt.toISOString() : now.toISOString(),
+    };
+  }
+
+  async unarchiveCommunity(
+    caller: CallerContext
+  ): Promise<{ success: boolean; isArchived: boolean; archivedAt: string | null }> {
+    await this.assertOrgPermission(caller, "community.manage_settings");
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const org = await this.orgRepo.findById(caller.orgId!);
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+
+    const updated = await this.orgRepo.update(caller.orgId!, {
+      isArchived: false,
+      archivedAt: null,
+      settingsUpdatedAt: new Date(),
+    });
+
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "community.unarchived",
+      `Unarchived community "${org.name}"`,
+      { targetType: "organisation", targetId: caller.orgId! }
+    );
+
+    return {
+      success: true,
+      isArchived: Boolean(updated.isArchived),
+      archivedAt: null,
     };
   }
 
@@ -2028,8 +2116,7 @@ export class OrgService {
   }
 
   async deleteCommunity(
-    confirmName: string,
-    confirmPhrase: string,
+    confirmText: string,
     caller: CallerContext
   ): Promise<{ success: boolean }> {
     if (!caller.orgId || caller.userId !== caller.orgId) {
@@ -2043,11 +2130,9 @@ export class OrgService {
       throw notFound("Organisation not found");
     }
 
-    if (confirmName.trim() !== org.name.trim()) {
-      throw badRequest(`Confirmation name does not match "${org.name}"`);
-    }
-    if (confirmPhrase.trim() !== "DELETE") {
-      throw badRequest('Please type "DELETE" to confirm permanent deletion');
+    const expected = `delete ${org.name.trim()}`;
+    if (confirmText.trim() !== expected) {
+      throw badRequest(`Please type "${expected}" to confirm permanent deletion`);
     }
 
     await this.orgRepo.delete(caller.orgId);

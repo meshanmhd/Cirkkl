@@ -43,12 +43,12 @@ export function MembershipJoiningSection({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="text-[14px] font-semibold text-[#111111]">
-                New Membership Registrations
+                Allow New Registrations
               </p>
               {savingKeys.registrationsEnabled && <SavingText />}
             </div>
             <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-              Allow new users to join or request membership. Existing members are unaffected when turned off.
+              Let new users join or request membership.
             </p>
           </div>
 
@@ -79,9 +79,7 @@ export function MembershipJoiningSection({
               {savingKeys.joiningMethod && <SavingText />}
             </div>
             <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-              {isApprovalRequired
-                ? "Users submit a request that must be approved by an admin before joining."
-                : "Users can join the community directly without admin approval."}
+              Choose whether new members join immediately or need approval.
             </p>
           </div>
 

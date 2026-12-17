@@ -40,6 +40,8 @@ export interface Organisation {
   vision?: string | null;
   visibility?: "public" | "private";
   hiddenFromDiscovery?: boolean;
+  isArchived?: boolean;
+  archivedAt?: Date | null;
   isDisabled?: boolean;
   disabledAt?: Date | null;
   joiningMethod?: "direct" | "request";

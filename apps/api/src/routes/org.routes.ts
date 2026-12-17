@@ -316,6 +316,18 @@ export function createOrgRoutes(orgService: OrgService) {
     return c.json(result, 200);
   });
 
+  router.post("/archive", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.archiveCommunity(caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/unarchive", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.unarchiveCommunity(caller);
+    return c.json(result, 200);
+  });
+
   router.post("/disable", requireOrg(), async (c) => {
     const caller = c.get("caller");
     const result = await orgService.disableCommunity(caller);
@@ -332,7 +344,7 @@ export function createOrgRoutes(orgService: OrgService) {
     const caller = c.get("caller");
     const body = await c.req.json();
     const parsed = DeleteCommunityInputSchema.parse(body);
-    const result = await orgService.deleteCommunity(parsed.confirmName, parsed.confirmPhrase, caller);
+    const result = await orgService.deleteCommunity(parsed.confirmText, caller);
     return c.json(result, 200);
   });
 

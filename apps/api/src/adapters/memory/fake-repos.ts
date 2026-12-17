@@ -530,7 +530,7 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
     const offset = (page - 1) * limit;
 
     let list = Array.from(this.organisations.values()).filter(
-      (o) => o.status === "approved" && !o.hiddenFromDiscovery && !o.isDisabled
+      (o) => o.status === "approved" && !o.hiddenFromDiscovery && !o.isArchived
     );
     if (filters?.category && filters.category.toLowerCase() !== "all") {
       const cat = filters.category.toLowerCase();
@@ -733,9 +733,9 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
           permissions: [
             "events.view", "events.create", "events.edit", "events.delete",
             "events.manage_registrations", "events.scan_attendance",
-            "announcements.view", "announcements.create", "announcements.edit", "announcements.delete",
+            "announcements.view", "announcements.create", "announcements.delete",
             "members.view", "members.invite", "members.manage_roles", "members.remove",
-            "community.edit_about", "community.manage_settings", "community.manage_join_requests", "community.view_logs",
+            "community.edit_about", "community.manage_settings", "community.manage_join_requests",
           ],
           memberCount: 0,
           createdAt: now,
@@ -752,9 +752,9 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
           permissions: [
             "events.view", "events.create", "events.edit", "events.delete",
             "events.manage_registrations", "events.scan_attendance",
-            "announcements.view", "announcements.create", "announcements.edit", "announcements.delete",
+            "announcements.view", "announcements.create", "announcements.delete",
             "members.view", "members.invite", "members.manage_roles", "members.remove",
-            "community.edit_about", "community.manage_settings", "community.manage_join_requests", "community.view_logs",
+            "community.edit_about", "community.manage_settings", "community.manage_join_requests",
           ],
           memberCount: 0,
           createdAt: now,
@@ -769,8 +769,9 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
           color: "#2563EB",
           isSystem: true,
           permissions: [
-            "events.view", "events.create", "events.edit", "events.manage_registrations", "events.scan_attendance",
-            "announcements.view", "announcements.create", "announcements.edit",
+            "events.view", "events.create", "events.edit", "events.delete",
+            "events.manage_registrations", "events.scan_attendance",
+            "announcements.view", "announcements.create",
             "members.view", "community.manage_join_requests",
           ],
           memberCount: 0,
@@ -875,7 +876,7 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
     const list = await this.listRoles(orgId);
     this.roles.set(
       orgId,
-      list.filter((r) => !(r.id === roleId && !r.isSystem))
+      list.filter((r) => r.id !== roleId)
     );
   }
 

@@ -41,6 +41,8 @@ export interface OrganisationsTable {
   vision?: string | null;
   visibility?: string;
   hidden_from_discovery?: boolean;
+  is_archived?: boolean;
+  archived_at?: Date | null;
   is_disabled?: boolean;
   disabled_at?: Date | null;
   joining_method?: string;

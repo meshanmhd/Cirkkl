@@ -41,22 +41,38 @@ export function OrgSettingsPage({
     visible: boolean;
   } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isProgrammaticScrollRef = useRef(false);
+  const scrollUnlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const handleScroll = () => {
-      const scrollY = window.scrollY + 140;
+      if (isProgrammaticScrollRef.current) return;
+
+      const atBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 24;
+      if (atBottom) {
+        setActiveSection(SECTIONS[SECTIONS.length - 1].id);
+        return;
+      }
+
+      const threshold = 160;
       let current: SectionId = SECTIONS[0].id;
       for (const sec of SECTIONS) {
         const el = document.getElementById(sec.id);
-        if (el && el.offsetTop <= scrollY) {
+        if (el && el.getBoundingClientRect().top <= threshold) {
           current = sec.id;
         }
       }
       setActiveSection(current);
     };
 
+    handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (scrollUnlockTimerRef.current) clearTimeout(scrollUnlockTimerRef.current);
+    };
   }, []);
 
   function showToast(type: "success" | "error", message: string) {
@@ -95,6 +111,11 @@ export function OrgSettingsPage({
     setActiveSection(id);
     const el = document.getElementById(id);
     if (!el) return;
+    isProgrammaticScrollRef.current = true;
+    if (scrollUnlockTimerRef.current) clearTimeout(scrollUnlockTimerRef.current);
+    scrollUnlockTimerRef.current = setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 750);
     const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - 84);
     window.scrollTo({ top, behavior: "smooth" });
   }
@@ -122,7 +143,22 @@ export function OrgSettingsPage({
         </div>
       )}
 
-      {settings.isDisabled && (
+      {settings.isArchived && (
+        <div className="mb-5 px-4 py-3 rounded-[14px] bg-orange-50 border border-orange-200 flex items-center justify-between gap-3">
+          <p className="text-[13px] font-medium text-orange-900">
+            This community is archived. All new posts, events, and joining are disabled.
+          </p>
+          <button
+            type="button"
+            onClick={() => scrollTo("danger")}
+            className="shrink-0 text-[12.5px] font-semibold text-orange-900 underline"
+          >
+            Unarchive
+          </button>
+        </div>
+      )}
+
+      {settings.isDisabled && !settings.isArchived && (
         <div className="mb-5 px-4 py-3 rounded-[14px] bg-orange-50 border border-orange-200 flex items-center justify-between gap-3">
           <p className="text-[13px] font-medium text-orange-900">
             This community is currently disabled.
@@ -195,8 +231,6 @@ export function OrgSettingsPage({
 
           <DangerZoneSection
             settings={settings}
-            savingKeys={savingKeys}
-            onPatchSettings={handlePatchSettings}
             onSettingsUpdated={setSettings}
             onSaved={(msg) => showToast("success", msg || "Saved the changes")}
             onError={(msg) => showToast("error", msg)}

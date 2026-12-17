@@ -30,6 +30,8 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
             ALTER TABLE organisations
               ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public',
               ADD COLUMN IF NOT EXISTS hidden_from_discovery boolean NOT NULL DEFAULT false,
+              ADD COLUMN IF NOT EXISTS is_archived boolean NOT NULL DEFAULT false,
+              ADD COLUMN IF NOT EXISTS archived_at timestamptz,
               ADD COLUMN IF NOT EXISTS is_disabled boolean NOT NULL DEFAULT false,
               ADD COLUMN IF NOT EXISTS disabled_at timestamptz,
               ADD COLUMN IF NOT EXISTS joining_method text NOT NULL DEFAULT 'direct',
@@ -192,6 +194,8 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       vision: row.vision ?? null,
       visibility: row.visibility === "private" ? "private" : "public",
       hiddenFromDiscovery: Boolean(row.hidden_from_discovery),
+      isArchived: Boolean(row.is_archived),
+      archivedAt: row.archived_at ? new Date(row.archived_at) : null,
       isDisabled: Boolean(row.is_disabled),
       disabledAt: row.disabled_at ? new Date(row.disabled_at) : null,
       joiningMethod: row.joining_method === "request" ? "request" : "direct",
@@ -335,7 +339,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       .selectAll()
       .where("is_approved", "=", true)
       .where("hidden_from_discovery", "=", false)
-      .where("is_disabled", "=", false);
+      .where("is_archived", "=", false);
 
     if (filters?.category && filters.category.toLowerCase() !== "all") {
       query = query.where(sql`lower(category)`, "=", filters.category.toLowerCase());
@@ -539,6 +543,8 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     if (data.vision !== undefined) values.vision = data.vision;
     if (data.visibility !== undefined) values.visibility = data.visibility;
     if (data.hiddenFromDiscovery !== undefined) values.hidden_from_discovery = data.hiddenFromDiscovery;
+    if (data.isArchived !== undefined) values.is_archived = data.isArchived;
+    if (data.archivedAt !== undefined) values.archived_at = data.archivedAt;
     if (data.isDisabled !== undefined) values.is_disabled = data.isDisabled;
     if (data.disabledAt !== undefined) values.disabled_at = data.disabledAt;
     if (data.joiningMethod !== undefined) values.joining_method = data.joiningMethod;
@@ -915,7 +921,6 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
           "events.scan_attendance",
           "announcements.view",
           "announcements.create",
-          "announcements.edit",
           "members.view",
           "community.manage_join_requests",
         ],
@@ -1093,7 +1098,6 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       .deleteFrom("org_roles")
       .where("id", "=", roleId)
       .where("org_id", "=", orgId)
-      .where("is_system", "=", false)
       .execute();
   }
 

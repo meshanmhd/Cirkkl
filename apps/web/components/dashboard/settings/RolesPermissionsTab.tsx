@@ -1,17 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Check,
-  Loader2,
-  Pencil,
-  Plus,
-  Shield,
-  ShieldCheck,
-  Trash2,
-  Users,
-} from "lucide-react";
+import { Check, Loader2, MoreHorizontal, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   api,
   getErrorMessage,
@@ -60,7 +58,6 @@ const PERMISSION_GROUPS: Array<{
     items: [
       { key: "announcements.view", label: "View announcements", description: "Read community announcements" },
       { key: "announcements.create", label: "Create announcements", description: "Publish new announcements" },
-      { key: "announcements.edit", label: "Edit & pin announcements", description: "Update or pin existing posts" },
       { key: "announcements.delete", label: "Delete announcements", description: "Remove published announcements" },
     ],
   },
@@ -69,17 +66,16 @@ const PERMISSION_GROUPS: Array<{
     items: [
       { key: "members.view", label: "View members", description: "Browse community member directory" },
       { key: "members.invite", label: "Invite members", description: "Send membership invitations" },
-      { key: "members.manage_roles", label: "Manage member roles", description: "Assign or change member roles and permissions" },
+      { key: "members.manage_roles", label: "Manage member roles", description: "Create roles and assign member roles" },
       { key: "members.remove", label: "Remove members", description: "Remove members from the community" },
     ],
   },
   {
-    category: "Community & Settings",
+    category: "Community Settings",
     items: [
       { key: "community.edit_about", label: "Edit About page", description: "Update branding, mission, and social links" },
-      { key: "community.manage_settings", label: "Manage community settings", description: "Modify visibility, discovery, and joining rules" },
+      { key: "community.manage_settings", label: "Manage community settings", description: "Change community visibility, discovery, and membership settings" },
       { key: "community.manage_join_requests", label: "Manage join requests", description: "Approve or reject incoming membership requests" },
-      { key: "community.view_logs", label: "View activity logs", description: "Inspect administrative audit logs" },
     ],
   },
 ];
@@ -167,7 +163,7 @@ export function RolesPermissionsSection({
         onRolesChanged(
           roles.map((r) => (r.id === editingRole.id ? res.role : r))
         );
-        onSaved(`Saved changes to "${res.role.name}"`);
+        onSaved("Saved the changes");
       } else {
         const res = await api.org.createRole({
           name: roleName.trim(),
@@ -176,7 +172,7 @@ export function RolesPermissionsSection({
           permissions: rolePermissions,
         });
         onRolesChanged([...roles, res.role]);
-        onSaved(`Created custom role "${res.role.name}"`);
+        onSaved("Saved the changes");
       }
       setRoleModalOpen(false);
     } catch (err) {
@@ -192,7 +188,7 @@ export function RolesPermissionsSection({
     try {
       await api.org.deleteRole(roleToDelete.id);
       onRolesChanged(roles.filter((r) => r.id !== roleToDelete.id));
-      onSaved(`Deleted role "${roleToDelete.name}"`);
+      onSaved("Saved the changes");
       setRoleToDelete(null);
     } catch (err) {
       onError(getErrorMessage(err));
@@ -206,45 +202,38 @@ export function RolesPermissionsSection({
   return (
     <section
       id="roles"
-      className="bg-white rounded-[20px] border border-[#E5E5EA] scroll-mt-[88px] w-full min-w-0"
+      className="bg-white rounded-[16px] border border-[#E5E5EA] scroll-mt-[88px] overflow-hidden"
     >
-      <div className="px-6 py-4 border-b border-[#E5E5EA] flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-[15px] font-bold text-[#111111]">
-            Roles &amp; Permissions
-          </h2>
-          <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-            Configure default member role, custom roles, and backend-enforced
-            permissions.
-          </p>
-        </div>
+      <div className="px-6 py-4 border-b border-[#E5E5EA] flex items-center justify-between gap-3">
+        <h2 className="text-[15px] font-bold text-[#111111]">
+          Roles &amp; Permissions
+        </h2>
         <button
           type="button"
           onClick={openCreateRole}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#111111] text-white text-[12.5px] font-medium hover:bg-[#222222] transition-colors"
+          className="px-3.5 py-1.5 rounded-[9px] bg-[#111111] text-white text-[12.5px] font-medium hover:bg-[#222222] transition-colors"
         >
-          <Plus className="w-3.5 h-3.5" />
-          Create Custom Role
+          Create Role
         </button>
       </div>
 
-      <div className="p-6 flex flex-col gap-6">
-        {/* Default Member Role (auto-saves on change) */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#F0F0F3]">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h3 className="text-[14px] font-semibold text-[#111111]">
-                Default Role for Newly Joined Members
-              </h3>
+      <div className="divide-y divide-[#F0F0F3]">
+        {/* Default Member Role */}
+        <div className="px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <p className="text-[14px] font-semibold text-[#111111]">
+                Default Member Role
+              </p>
               {savingKeys.defaultRole && (
                 <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#6E6E73]">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  Saving...
+                  Saving
                 </span>
               )}
             </div>
             <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-              Automatically assigned when users join directly or are approved.
+              Role assigned automatically to new members.
             </p>
           </div>
           <select
@@ -253,7 +242,7 @@ export function RolesPermissionsSection({
             onChange={(e) =>
               onPatchSettings({ defaultRole: e.target.value }, "defaultRole")
             }
-            className="w-full sm:w-56 h-10 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13.5px] text-[#111111] disabled:opacity-60 focus:outline-none focus:border-[#111111]"
+            className="w-full sm:w-52 h-9 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] disabled:opacity-60 focus:outline-none focus:border-[#111111]"
           >
             {assignableDefaultRoles.map((r) => (
               <option key={r.id} value={r.slug}>
@@ -263,213 +252,226 @@ export function RolesPermissionsSection({
           </select>
         </div>
 
-        {/* Roles List */}
-        <div className="divide-y divide-[#F0F0F3] border border-[#E5E5EA] rounded-[14px] overflow-hidden">
-          {roles.map((role) => (
-            <div
-              key={role.id}
-              className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAFAFB] transition-colors"
-            >
+        {/* Clean Role Rows: vertically centered color dot, title + description, three-dot menu */}
+        {roles.map((role) => (
+          <div
+            key={role.id}
+            className="px-6 py-4 flex items-center justify-between gap-4 hover:bg-[#FAFAFB] transition-colors"
+          >
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: role.color || "#6E6E73" }}
+              />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: role.color || "#6E6E73" }}
-                  />
                   <span className="text-[14px] font-semibold text-[#111111]">
                     {role.name}
                   </span>
-                  {role.isSystem && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#F5F5F7] text-[11px] font-medium text-[#6E6E73]">
-                      {role.slug === "owner" ? "Owner · Protected" : "System"}
-                    </span>
-                  )}
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5F5F7] text-[11px] font-medium text-[#111111]">
-                    <Users className="w-3 h-3 text-[#6E6E73]" />
-                    {role.memberCount}
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[11px] font-medium text-[#027A48]">
-                    <ShieldCheck className="w-3 h-3" />
-                    {role.permissions.length} permissions
+                  <span className="text-[12px] text-[#9E9EA7]">
+                    · {role.permissions.length} permissions
                   </span>
                 </div>
                 {role.description && (
-                  <p className="text-[12.5px] text-[#6E6E73] mt-1">
+                  <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
                     {role.description}
                   </p>
                 )}
               </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openEditRole(role)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#E5E5EA] bg-white text-[12.5px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-colors"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  {role.slug === "owner" ? "View Permissions" : "Configure"}
-                </button>
-                {!role.isSystem && (
-                  <button
-                    type="button"
-                    onClick={() => setRoleToDelete(role)}
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-[8px] border border-[#E5E5EA] bg-white text-[#6E6E73] hover:text-red-600 hover:border-red-200 transition-colors"
-                    title={
-                      role.memberCount > 0
-                        ? "Reassign members before deleting this role"
-                        : "Delete role"
-                    }
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
             </div>
-          ))}
-        </div>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="w-8 h-8 rounded-[8px] border border-[#E5E5EA] bg-white text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] flex items-center justify-center shrink-0 transition-colors focus:outline-none"
+                aria-label={`Actions for ${role.name}`}
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="w-40 rounded-xl border border-[#E5E5EA] bg-white p-1 shadow-md"
+              >
+                <DropdownMenuItem
+                  onClick={() => openEditRole(role)}
+                  className="px-3 py-2 rounded-lg text-[13px] font-medium text-[#111111] cursor-pointer focus:bg-[#F5F5F7]"
+                >
+                  {role.slug === "owner" ? "View" : "Edit"}
+                </DropdownMenuItem>
+                {role.slug !== "owner" && role.slug !== "member" && (
+                  <>
+                    <DropdownMenuSeparator className="my-1 bg-[#F0F0F3]" />
+                    <DropdownMenuItem
+                      onClick={() => setRoleToDelete(role)}
+                      className="px-3 py-2 rounded-lg text-[13px] font-medium text-red-600 cursor-pointer focus:bg-red-50 focus:text-red-700"
+                    >
+                      Delete
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ))}
       </div>
 
-      {/* Role Create / Edit Modal */}
+      {/* Role Create / Edit Modal with pinned header/footer & clean scroll */}
       <Dialog open={roleModalOpen} onOpenChange={setRoleModalOpen}>
-        <DialogContent className="sm:max-w-[640px] max-h-[85vh] overflow-y-auto p-6">
-          <DialogTitle className="text-[17px] font-semibold text-[#111111] flex items-center gap-2">
-            <Shield className="w-4 h-4" />
-            {editingRole ? `Configure "${editingRole.name}"` : "Create Custom Role"}
-          </DialogTitle>
+        <DialogContent
+          showCloseButton={false}
+          className="sm:max-w-[600px] p-0 gap-0 overflow-hidden rounded-[18px]"
+        >
+          {/* Fixed Header */}
+          <div className="px-6 py-4 border-b border-[#E5E5EA] flex items-center justify-between gap-3 bg-white">
+            <DialogTitle className="text-[16px] font-semibold text-[#111111]">
+              {editingRole ? `Configure "${editingRole.name}"` : "Create Custom Role"}
+            </DialogTitle>
+            <button
+              type="button"
+              onClick={() => setRoleModalOpen(false)}
+              aria-label="Close"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-          <form onSubmit={handleSaveRole} className="space-y-5 mt-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <form onSubmit={handleSaveRole} className="flex flex-col">
+            {/* Scrollable Body */}
+            <div className="px-6 py-5 space-y-5 max-h-[65vh] overflow-y-auto scrollbar-hide">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[12.5px] font-medium text-[#111111] mb-1.5">
+                    Role Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={50}
+                    disabled={Boolean(editingRole?.isSystem)}
+                    value={roleName}
+                    onChange={(e) => setRoleName(e.target.value)}
+                    placeholder="e.g. Event Coordinator"
+                    className="w-full h-10 px-3 rounded-[10px] border border-[#E5E5EA] text-[13.5px] text-[#111111] disabled:bg-[#F5F5F7] disabled:text-[#6E6E73] focus:outline-none focus:border-[#111111]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[12.5px] font-medium text-[#111111] mb-1.5">
+                    Color
+                  </label>
+                  <div className="flex items-center gap-2 h-10">
+                    {ROLE_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setRoleColor(c)}
+                        className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform ${
+                          roleColor === c
+                            ? "scale-110 ring-2 ring-offset-2 ring-[#111111]"
+                            : ""
+                        }`}
+                        style={{ backgroundColor: c }}
+                      >
+                        {roleColor === c && (
+                          <Check className="w-3 h-3 text-white" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-[12.5px] font-medium text-[#111111] mb-1.5">
-                  Role Name <span className="text-red-500">*</span>
+                  Description
                 </label>
                 <input
                   type="text"
-                  required
-                  maxLength={50}
-                  disabled={Boolean(editingRole?.isSystem)}
-                  value={roleName}
-                  onChange={(e) => setRoleName(e.target.value)}
-                  placeholder="e.g. Event Coordinator"
-                  className="w-full h-10 px-3 rounded-[10px] border border-[#E5E5EA] text-[13.5px] text-[#111111] disabled:bg-[#F5F5F7] disabled:text-[#6E6E73] focus:outline-none focus:border-[#111111]"
+                  maxLength={240}
+                  value={roleDescription}
+                  onChange={(e) => setRoleDescription(e.target.value)}
+                  placeholder="Briefly describe what this role is responsible for"
+                  className="w-full h-10 px-3 rounded-[10px] border border-[#E5E5EA] text-[13.5px] text-[#111111] focus:outline-none focus:border-[#111111]"
                 />
               </div>
 
               <div>
-                <label className="block text-[12.5px] font-medium text-[#111111] mb-1.5">
-                  Badge Color
-                </label>
-                <div className="flex items-center gap-2 h-10">
-                  {ROLE_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setRoleColor(c)}
-                      className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform ${
-                        roleColor === c
-                          ? "scale-110 ring-2 ring-offset-2 ring-[#111111]"
-                          : ""
-                      }`}
-                      style={{ backgroundColor: c }}
-                    >
-                      {roleColor === c && (
-                        <Check className="w-3 h-3 text-white" />
-                      )}
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between mb-2.5">
+                  <label className="text-[13px] font-semibold text-[#111111]">
+                    Permissions
+                  </label>
+                  <span className="text-[12px] text-[#6E6E73]">
+                    {editingRole?.slug === "owner"
+                      ? "Owner retains all permissions"
+                      : `${rolePermissions.length} selected`}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {PERMISSION_GROUPS.map((group) => {
+                    const groupKeys = group.items.map((i) => i.key);
+                    const allChecked = groupKeys.every((k) =>
+                      rolePermissions.includes(k)
+                    );
+                    return (
+                      <div
+                        key={group.category}
+                        className="border border-[#E5E5EA] rounded-[12px] overflow-hidden"
+                      >
+                        <div className="px-3.5 py-2.5 bg-[#F7F7F8] border-b border-[#E5E5EA] flex items-center justify-between">
+                          <span className="text-[12.5px] font-semibold text-[#111111]">
+                            {group.category}
+                          </span>
+                          {editingRole?.slug !== "owner" && (
+                            <button
+                              type="button"
+                              onClick={() => toggleCategoryPermissions(groupKeys)}
+                              className="text-[11.5px] font-medium text-[#111111] hover:underline"
+                            >
+                              {allChecked ? "Deselect all" : "Select all"}
+                            </button>
+                          )}
+                        </div>
+                        <div className="divide-y divide-[#F0F0F3]">
+                          {group.items.map((perm) => {
+                            const checked = rolePermissions.includes(perm.key);
+                            return (
+                              <label
+                                key={perm.key}
+                                className="px-3.5 py-2.5 flex items-start gap-3 cursor-pointer hover:bg-[#FAFAFB]"
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={editingRole?.slug === "owner"}
+                                  checked={checked}
+                                  onChange={() => togglePermission(perm.key)}
+                                  className="mt-0.5 h-4 w-4 accent-[#111111] rounded cursor-pointer disabled:opacity-60"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-medium text-[#111111]">
+                                    {perm.label}
+                                  </p>
+                                  <p className="text-[11.5px] text-[#6E6E73]">
+                                    {perm.description}
+                                  </p>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
 
-            <div>
-              <label className="block text-[12.5px] font-medium text-[#111111] mb-1.5">
-                Description
-              </label>
-              <input
-                type="text"
-                maxLength={240}
-                value={roleDescription}
-                onChange={(e) => setRoleDescription(e.target.value)}
-                placeholder="Briefly describe what this role is responsible for"
-                className="w-full h-10 px-3 rounded-[10px] border border-[#E5E5EA] text-[13.5px] text-[#111111] focus:outline-none focus:border-[#111111]"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[13px] font-semibold text-[#111111]">
-                  Permissions
-                </label>
-                <span className="text-[12px] text-[#6E6E73]">
-                  {editingRole?.slug === "owner"
-                    ? "Owner retains all permissions"
-                    : `${rolePermissions.length} selected`}
-                </span>
-              </div>
-
-              <div className="space-y-3">
-                {PERMISSION_GROUPS.map((group) => {
-                  const groupKeys = group.items.map((i) => i.key);
-                  const allChecked = groupKeys.every((k) =>
-                    rolePermissions.includes(k)
-                  );
-                  return (
-                    <div
-                      key={group.category}
-                      className="border border-[#E5E5EA] rounded-[12px] overflow-hidden"
-                    >
-                      <div className="px-3.5 py-2.5 bg-[#F7F7F8] border-b border-[#E5E5EA] flex items-center justify-between">
-                        <span className="text-[12.5px] font-semibold text-[#111111]">
-                          {group.category}
-                        </span>
-                        {editingRole?.slug !== "owner" && (
-                          <button
-                            type="button"
-                            onClick={() => toggleCategoryPermissions(groupKeys)}
-                            className="text-[11.5px] font-medium text-[#111111] hover:underline"
-                          >
-                            {allChecked ? "Deselect all" : "Select all"}
-                          </button>
-                        )}
-                      </div>
-                      <div className="divide-y divide-[#F0F0F3]">
-                        {group.items.map((perm) => {
-                          const checked = rolePermissions.includes(perm.key);
-                          return (
-                            <label
-                              key={perm.key}
-                              className="px-3.5 py-2.5 flex items-start gap-3 cursor-pointer hover:bg-[#FAFAFB]"
-                            >
-                              <input
-                                type="checkbox"
-                                disabled={editingRole?.slug === "owner"}
-                                checked={checked}
-                                onChange={() => togglePermission(perm.key)}
-                                className="mt-0.5 h-4 w-4 accent-[#111111] rounded cursor-pointer disabled:opacity-60"
-                              />
-                              <div className="min-w-0">
-                                <p className="text-[13px] font-medium text-[#111111]">
-                                  {perm.label}
-                                </p>
-                                <p className="text-[11.5px] text-[#6E6E73]">
-                                  {perm.description}
-                                </p>
-                              </div>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
+            {/* Fixed Footer */}
+            <div className="px-6 py-4 border-t border-[#E5E5EA] bg-[#FAFAFB] flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setRoleModalOpen(false)}
-                className="px-4 py-2 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7]"
+                className="px-4 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7]"
               >
                 Cancel
               </button>
@@ -491,10 +493,23 @@ export function RolesPermissionsSection({
         open={Boolean(roleToDelete)}
         onOpenChange={(open) => !open && setRoleToDelete(null)}
       >
-        <DialogContent className="sm:max-w-[420px] p-6">
-          <DialogTitle className="text-[16px] font-semibold text-[#111111]">
-            Delete Custom Role
-          </DialogTitle>
+        <DialogContent
+          showCloseButton={false}
+          className="sm:max-w-[420px] p-6 rounded-[18px]"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle className="text-[16px] font-semibold text-[#111111]">
+              Delete Custom Role
+            </DialogTitle>
+            <button
+              type="button"
+              onClick={() => setRoleToDelete(null)}
+              aria-label="Close"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
           <p className="text-[13px] text-[#6E6E73] mt-2 leading-relaxed">
             {roleToDelete && roleToDelete.memberCount > 0 ? (
               <>

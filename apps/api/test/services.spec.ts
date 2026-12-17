@@ -2679,7 +2679,7 @@ describe("API Service Layer Tests", () => {
         expect(autoJoinJson.joined).toBe(true);
         expect(autoJoinJson.requestStatus).toBe("approved");
 
-        // 7. Disable community blocks public access and joining, then reactivate
+        // 7. Disable community keeps it discoverable/readable, blocks joining; then reactivate
         const disableRes = await app.request("/api/v1/org/disable", {
           method: "POST",
           headers: { Authorization: `Bearer ${orgToken}` },
@@ -2690,7 +2690,7 @@ describe("API Service Layer Tests", () => {
         const disabledDetailRes = await app.request(`/api/v1/communities/${orgId}`, {
           headers: { Authorization: `Bearer ${userAToken}` },
         });
-        expect(disabledDetailRes.status).toBe(403);
+        expect(disabledDetailRes.status).toBe(200);
 
         const enableRes = await app.request("/api/v1/org/enable", {
           method: "POST",
@@ -2698,6 +2698,26 @@ describe("API Service Layer Tests", () => {
         });
         expect(enableRes.status).toBe(200);
         expect((await enableRes.json()).isDisabled).toBe(false);
+
+        // 7b. Archive community hides it from discovery and blocks all access, then unarchive
+        const archiveRes = await app.request("/api/v1/org/archive", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(archiveRes.status).toBe(200);
+        expect((await archiveRes.json()).isArchived).toBe(true);
+
+        const archivedDetailRes = await app.request(`/api/v1/communities/${orgId}`, {
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(archivedDetailRes.status).toBe(403);
+
+        const unarchiveRes = await app.request("/api/v1/org/unarchive", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(unarchiveRes.status).toBe(200);
+        expect((await unarchiveRes.json()).isArchived).toBe(false);
 
         // 8. Activity logs recorded actions
         const logsJson = await (
@@ -2707,19 +2727,20 @@ describe("API Service Layer Tests", () => {
         ).json();
         expect(logsJson.items.some((l: any) => l.action === "join_request.approved")).toBe(true);
         expect(logsJson.items.some((l: any) => l.action === "community.disabled")).toBe(true);
+        expect(logsJson.items.some((l: any) => l.action === "community.archived")).toBe(true);
 
-        // 9. Permanent delete requires both confirmName and confirmPhrase="DELETE"
+        // 9. Permanent delete requires exact "delete [community name]"
         const badDelete = await app.request("/api/v1/org/community", {
           method: "DELETE",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
-          body: JSON.stringify({ confirmName: "AI Builders Club", confirmPhrase: "NOPE" }),
+          body: JSON.stringify({ confirmText: "AI Builders Club" }),
         });
         expect(badDelete.status).toBe(400);
 
         const okDelete = await app.request("/api/v1/org/community", {
           method: "DELETE",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
-          body: JSON.stringify({ confirmName: "AI Builders Club", confirmPhrase: "DELETE" }),
+          body: JSON.stringify({ confirmText: "delete AI Builders Club" }),
         });
         expect(okDelete.status).toBe(200);
         expect(await ports.orgRepo.findById(orgId)).toBeNull();

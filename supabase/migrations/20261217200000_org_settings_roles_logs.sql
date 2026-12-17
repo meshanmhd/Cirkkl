@@ -3,6 +3,8 @@
 ALTER TABLE organisations
   ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public',
   ADD COLUMN IF NOT EXISTS hidden_from_discovery boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS is_archived boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS archived_at timestamptz,
   ADD COLUMN IF NOT EXISTS is_disabled boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS disabled_at timestamptz,
   ADD COLUMN IF NOT EXISTS joining_method text NOT NULL DEFAULT 'direct',

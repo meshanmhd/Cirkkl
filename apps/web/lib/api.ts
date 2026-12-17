@@ -153,6 +153,8 @@ import {
   SignupOutputSchema,
   ToggleAttendanceOutput,
   ToggleAttendanceOutputSchema,
+  ToggleArchiveCommunityOutput,
+  ToggleArchiveCommunityOutputSchema,
   ToggleDisableCommunityOutput,
   ToggleDisableCommunityOutputSchema,
   UnreadNotificationsCountOutput,
@@ -1088,6 +1090,20 @@ export const api = {
         ListOrgActivityLogsOutputSchema
       );
     },
+    archiveCommunity: async (): Promise<ToggleArchiveCommunityOutput> => {
+      return request<ToggleArchiveCommunityOutput>(
+        "/api/v1/org/archive",
+        { method: "POST" },
+        ToggleArchiveCommunityOutputSchema
+      );
+    },
+    unarchiveCommunity: async (): Promise<ToggleArchiveCommunityOutput> => {
+      return request<ToggleArchiveCommunityOutput>(
+        "/api/v1/org/unarchive",
+        { method: "POST" },
+        ToggleArchiveCommunityOutputSchema
+      );
+    },
     disableCommunity: async (): Promise<ToggleDisableCommunityOutput> => {
       return request<ToggleDisableCommunityOutput>(
         "/api/v1/org/disable",
@@ -1102,15 +1118,12 @@ export const api = {
         ToggleDisableCommunityOutputSchema
       );
     },
-    deleteCommunity: async (
-      confirmName: string,
-      confirmPhrase: string
-    ): Promise<DeleteCommunityOutput> => {
+    deleteCommunity: async (confirmText: string): Promise<DeleteCommunityOutput> => {
       return request<DeleteCommunityOutput>(
         "/api/v1/org/community",
         {
           method: "DELETE",
-          body: JSON.stringify({ confirmName, confirmPhrase }),
+          body: JSON.stringify({ confirmText }),
         },
         DeleteCommunityOutputSchema
       );
