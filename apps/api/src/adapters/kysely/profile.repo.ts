@@ -33,6 +33,28 @@ export class KyselyProfileRepo implements ProfileRepo {
     return this.schemaEnsured;
   }
 
+  private normalizeDateStr(val: unknown): string | null {
+    if (val == null) return null;
+    if (val instanceof Date) {
+      if (Number.isNaN(val.getTime())) return null;
+      const y = val.getFullYear();
+      const m = String(val.getMonth() + 1).padStart(2, "0");
+      const d = String(val.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+    const str = String(val).trim();
+    if (!str) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, "0");
+      const d = String(parsed.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+    return str;
+  }
+
   private mapRow(row: any, email: string = "", cklId: string | null = null): Profile {
     const rawCreated = row.created_at ? new Date(row.created_at) : new Date();
     const createdAt = isNaN(rawCreated.getTime()) ? new Date() : rawCreated;
@@ -49,7 +71,7 @@ export class KyselyProfileRepo implements ProfileRepo {
       academicYear: row.academic_year != null ? String(row.academic_year) : row.semester != null ? String(row.semester) : null,
       phoneNumber: row.phone_number != null ? String(row.phone_number) : row.phone != null ? String(row.phone) : null,
       gender: row.gender ?? null,
-      dateOfBirth: row.date_of_birth != null ? String(row.date_of_birth) : null,
+      dateOfBirth: this.normalizeDateStr(row.date_of_birth),
       country: row.country ?? null,
       state: row.state ?? null,
       city: row.city ?? null,
@@ -306,7 +328,7 @@ export class KyselyProfileRepo implements ProfileRepo {
     if (data.academicYear !== undefined) values.academic_year = data.academicYear;
     if (data.phoneNumber !== undefined) values.phone_number = data.phoneNumber;
     if (data.gender !== undefined) values.gender = data.gender;
-    if (data.dateOfBirth !== undefined) values.date_of_birth = data.dateOfBirth;
+    if (data.dateOfBirth !== undefined) values.date_of_birth = this.normalizeDateStr(data.dateOfBirth);
     if (data.country !== undefined) values.country = data.country;
     if (data.state !== undefined) values.state = data.state;
     if (data.city !== undefined) values.city = data.city;

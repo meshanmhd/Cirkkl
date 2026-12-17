@@ -7,8 +7,37 @@ import { decryptOtp, verifyLegacyHmac } from "../../crypto";
 
 export class KyselyOrganisationRepo implements OrganisationRepo {
   private schemaEnsured: Promise<void> | null = null;
+  private announcementsSchemaEnsured: Promise<void> | null = null;
 
   constructor(private readonly db: Kysely<Database>) {}
+
+  private ensureAnnouncementsSchema(): Promise<void> {
+    if (!this.announcementsSchemaEnsured) {
+      this.announcementsSchemaEnsured = (async () => {
+        try {
+          await sql`
+            CREATE TABLE IF NOT EXISTS org_announcements (
+              id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+              org_id uuid NOT NULL REFERENCES organisations(id) ON DELETE CASCADE,
+              title text NOT NULL,
+              body text NOT NULL,
+              links jsonb NOT NULL DEFAULT '[]'::jsonb,
+              is_pinned boolean NOT NULL DEFAULT false,
+              created_at timestamptz NOT NULL DEFAULT now(),
+              updated_at timestamptz NOT NULL DEFAULT now()
+            )
+          `.execute(this.db);
+          await sql`
+            ALTER TABLE org_announcements
+              ADD COLUMN IF NOT EXISTS links jsonb NOT NULL DEFAULT '[]'::jsonb
+          `.execute(this.db);
+        } catch {
+          // Ignore if DB user lacks DDL or table already exists
+        }
+      })();
+    }
+    return this.announcementsSchemaEnsured;
+  }
 
   private ensureAboutSchema(): Promise<void> {
     if (!this.schemaEnsured) {
@@ -487,5 +516,120 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       }
       return { success: false, reason: "invalid" };
     });
+  }
+
+  private parseAnnouncementLinks(raw: unknown): string[] {
+    if (Array.isArray(raw)) {
+      return raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0).slice(0, 2);
+    }
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((v): v is string => typeof v === "string" && v.trim().length > 0).slice(0, 2);
+        }
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+
+  private mapAnnouncementRow(r: any) {
+    const createdAt = new Date(r.created_at);
+    const updatedAt = r.updated_at ? new Date(r.updated_at) : createdAt;
+    return {
+      id: r.id,
+      orgId: r.org_id,
+      title: r.title,
+      body: r.body,
+      links: this.parseAnnouncementLinks(r.links),
+      isPinned: Boolean(r.is_pinned),
+      isEdited: updatedAt.getTime() - createdAt.getTime() > 1000,
+      createdAt,
+      updatedAt,
+    };
+  }
+
+  async listAnnouncements(orgId: string) {
+    await this.ensureAnnouncementsSchema();
+    const rows = await this.db
+      .selectFrom("org_announcements")
+      .selectAll()
+      .where("org_id", "=", orgId)
+      .orderBy("is_pinned", "desc")
+      .orderBy("created_at", "desc")
+      .execute();
+    return rows.map((r) => this.mapAnnouncementRow(r));
+  }
+
+  async createAnnouncement(
+    orgId: string,
+    data: { title: string; body: string; links: string[]; isPinned: boolean }
+  ) {
+    await this.ensureAnnouncementsSchema();
+    const id = crypto.randomUUID();
+    const sanitizedLinks = (data.links || []).map((l) => l.trim()).filter(Boolean).slice(0, 2);
+    const now = new Date();
+    await this.db
+      .insertInto("org_announcements")
+      .values({
+        id,
+        org_id: orgId,
+        title: data.title,
+        body: data.body,
+        links: JSON.stringify(sanitizedLinks),
+        is_pinned: data.isPinned,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+
+    const row = await this.db
+      .selectFrom("org_announcements")
+      .selectAll()
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+
+    return this.mapAnnouncementRow(row);
+  }
+
+  async updateAnnouncement(
+    orgId: string,
+    announcementId: string,
+    data: { title: string; body: string; links: string[]; isPinned: boolean }
+  ) {
+    await this.ensureAnnouncementsSchema();
+    const sanitizedLinks = (data.links || []).map((l) => l.trim()).filter(Boolean).slice(0, 2);
+    await this.db
+      .updateTable("org_announcements")
+      .set({
+        title: data.title,
+        body: data.body,
+        links: JSON.stringify(sanitizedLinks),
+        is_pinned: data.isPinned,
+        updated_at: new Date(),
+      })
+      .where("id", "=", announcementId)
+      .where("org_id", "=", orgId)
+      .execute();
+
+    const row = await this.db
+      .selectFrom("org_announcements")
+      .selectAll()
+      .where("id", "=", announcementId)
+      .where("org_id", "=", orgId)
+      .executeTakeFirst();
+
+    return row ? this.mapAnnouncementRow(row) : null;
+  }
+
+  async deleteAnnouncement(orgId: string, announcementId: string): Promise<void> {
+    await this.ensureAnnouncementsSchema();
+    await this.db
+      .deleteFrom("org_announcements")
+      .where("id", "=", announcementId)
+      .where("org_id", "=", orgId)
+      .execute();
   }
 }

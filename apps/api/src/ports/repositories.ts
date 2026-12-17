@@ -177,6 +177,49 @@ export interface OrganisationRepo {
   ): Promise<Organisation>;
   update(id: string, data: Partial<Organisation>): Promise<Organisation>;
   verifyOtp(orgId: string, otp: string): Promise<VerifyOtpResult>;
+  listAnnouncements?(orgId: string): Promise<
+    Array<{
+      id: string;
+      orgId: string;
+      title: string;
+      body: string;
+      links: string[];
+      isPinned: boolean;
+      isEdited: boolean;
+      createdAt: Date;
+      updatedAt: Date;
+    }>
+  >;
+  createAnnouncement?(
+    orgId: string,
+    data: { title: string; body: string; links: string[]; isPinned: boolean }
+  ): Promise<{
+    id: string;
+    orgId: string;
+    title: string;
+    body: string;
+    links: string[];
+    isPinned: boolean;
+    isEdited: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  }>;
+  updateAnnouncement?(
+    orgId: string,
+    announcementId: string,
+    data: { title: string; body: string; links: string[]; isPinned: boolean }
+  ): Promise<{
+    id: string;
+    orgId: string;
+    title: string;
+    body: string;
+    links: string[];
+    isPinned: boolean;
+    isEdited: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  } | null>;
+  deleteAnnouncement?(orgId: string, announcementId: string): Promise<void>;
 }
 
 export interface MemberRepo {

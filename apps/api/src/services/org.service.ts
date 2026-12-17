@@ -1073,11 +1073,36 @@ export class OrgService {
       throw notFound("Community not found");
     }
 
-    const [membersRes, eventsRes, membership] = await Promise.all([
-      this.memberRepo.findManyByOrg(orgId, undefined, { page: 1, limit: 1 }),
+    const [membersRes, eventsRes, membership, announcements] = await Promise.all([
+      this.memberRepo.findManyByOrg(orgId, undefined, { page: 1, limit: 200 }),
       this.eventRepo.findMany({ orgId, status: "published" }, { page: 1, limit: 100 }),
       caller?.userId ? this.memberRepo.findByOrgAndUser(orgId, caller.userId) : Promise.resolve(null),
+      this.orgRepo?.listAnnouncements
+        ? this.orgRepo.listAnnouncements(orgId).catch(() => [])
+        : Promise.resolve([]),
     ]);
+
+    const coreMembersRaw = (membersRes.items || []).filter((m) => {
+      const normalized = (m.role || "member").toLowerCase();
+      return normalized !== "member" && normalized !== "admin" && m.userId !== org.id;
+    });
+
+    const coreMembers = await Promise.all(
+      coreMembersRaw.map(async (m) => {
+        const profile = await this.profileRepo.findByUserId(m.userId).catch(() => null);
+        return {
+          id: m.id,
+          userId: m.userId,
+          name: profile?.fullName || m.name,
+          role: MEMBER_ROLE_LABELS[m.role.toLowerCase()] || m.role,
+          bio: profile?.bio ?? null,
+          avatarUrl: profile?.avatarUrl ?? m.avatarUrl ?? null,
+          bannerUrl: profile?.bannerUrl ?? null,
+          linkedinUrl: profile?.linkedinUrl ?? null,
+          githubUrl: profile?.githubUrl ?? null,
+        };
+      })
+    );
 
     const isOwner = Boolean(caller?.userId && caller.userId === org.id);
     const isMember = Boolean(membership || isOwner);
@@ -1138,7 +1163,118 @@ export class OrgService {
         visibility: e.visibility ?? "public",
         createdAt: e.createdAt.toISOString(),
       })),
+      announcements: announcements.map((a) => ({
+        id: a.id,
+        orgId: a.orgId,
+        title: a.title,
+        body: a.body,
+        links: a.links ?? [],
+        isPinned: a.isPinned,
+        isEdited: Boolean(a.isEdited),
+        createdAt: a.createdAt.toISOString(),
+        updatedAt: a.updatedAt?.toISOString(),
+      })),
+      coreMembers,
     };
+  }
+
+  async listOrgAnnouncements(caller: CallerContext): Promise<{ items: any[] }> {
+    if (!caller.orgId || !caller.isOrgApproved) {
+      throw forbidden("Approved organisation required");
+    }
+    if (!this.orgRepo?.listAnnouncements) {
+      return { items: [] };
+    }
+    const rows = await this.orgRepo.listAnnouncements(caller.orgId);
+    return {
+      items: rows.map((a) => ({
+        id: a.id,
+        orgId: a.orgId,
+        title: a.title,
+        body: a.body,
+        links: a.links ?? [],
+        isPinned: a.isPinned,
+        isEdited: Boolean(a.isEdited),
+        createdAt: a.createdAt.toISOString(),
+        updatedAt: a.updatedAt?.toISOString(),
+      })),
+    };
+  }
+
+  async createOrgAnnouncement(
+    input: { title: string; body: string; links?: string[]; isPinned: boolean },
+    caller: CallerContext
+  ): Promise<{ announcement: any }> {
+    if (!caller.orgId || !caller.isOrgApproved) {
+      throw forbidden("Approved organisation required");
+    }
+    if (!this.orgRepo?.createAnnouncement) {
+      throw badRequest("Announcements are not supported");
+    }
+    const created = await this.orgRepo.createAnnouncement(caller.orgId, {
+      title: input.title,
+      body: input.body,
+      links: input.links ?? [],
+      isPinned: input.isPinned,
+    });
+    return {
+      announcement: {
+        id: created.id,
+        orgId: created.orgId,
+        title: created.title,
+        body: created.body,
+        links: created.links ?? [],
+        isPinned: created.isPinned,
+        isEdited: Boolean(created.isEdited),
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt?.toISOString(),
+      },
+    };
+  }
+
+  async updateOrgAnnouncement(
+    announcementId: string,
+    input: { title: string; body: string; links?: string[]; isPinned: boolean },
+    caller: CallerContext
+  ): Promise<{ announcement: any }> {
+    if (!caller.orgId || !caller.isOrgApproved) {
+      throw forbidden("Approved organisation required");
+    }
+    if (!this.orgRepo?.updateAnnouncement) {
+      throw badRequest("Announcements are not supported");
+    }
+    const updated = await this.orgRepo.updateAnnouncement(caller.orgId, announcementId, {
+      title: input.title,
+      body: input.body,
+      links: input.links ?? [],
+      isPinned: input.isPinned,
+    });
+    if (!updated) {
+      throw notFound("Announcement not found");
+    }
+    return {
+      announcement: {
+        id: updated.id,
+        orgId: updated.orgId,
+        title: updated.title,
+        body: updated.body,
+        links: updated.links ?? [],
+        isPinned: updated.isPinned,
+        isEdited: Boolean(updated.isEdited),
+        createdAt: updated.createdAt.toISOString(),
+        updatedAt: updated.updatedAt?.toISOString(),
+      },
+    };
+  }
+
+  async deleteOrgAnnouncement(announcementId: string, caller: CallerContext): Promise<{ success: boolean }> {
+    if (!caller.orgId || !caller.isOrgApproved) {
+      throw forbidden("Approved organisation required");
+    }
+    if (this.orgRepo?.deleteAnnouncement) {
+      await this.orgRepo.deleteAnnouncement(caller.orgId, announcementId);
+    }
+    return { success: true };
   }
 
   async joinCommunity(orgId: string, caller: CallerContext): Promise<{ joined: boolean; role: string }> {

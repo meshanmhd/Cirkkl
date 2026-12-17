@@ -12,6 +12,9 @@ import {
   CancelRegistrationOutputSchema,
   ConfirmAttendanceOutput,
   ConfirmAttendanceOutputSchema,
+  CreateAnnouncementInput,
+  CreateAnnouncementOutput,
+  CreateAnnouncementOutputSchema,
   CreateEventInput,
   CreateEventOutput,
   CreateEventOutputSchema,
@@ -24,6 +27,8 @@ import {
   DeclineOrgInviteOutputSchema,
   DeclineTeamInviteOutput,
   DeclineTeamInviteOutputSchema,
+  DeleteAnnouncementOutput,
+  DeleteAnnouncementOutputSchema,
   DeleteEventOutput,
   DeleteEventOutputSchema,
   DeleteEventRoleOutput,
@@ -75,6 +80,8 @@ import {
   ListOrgEventsOutputSchema,
   ListOrgMemberInvitesOutput,
   ListOrgMemberInvitesOutputSchema,
+  ListAnnouncementsOutput,
+  ListAnnouncementsOutputSchema,
   LoginInput,
   LoginOutput,
   LoginOutputSchema,
@@ -126,6 +133,9 @@ import {
   ToggleAttendanceOutputSchema,
   UnreadNotificationsCountOutput,
   UnreadNotificationsCountOutputSchema,
+  UpdateAnnouncementInput,
+  UpdateAnnouncementOutput,
+  UpdateAnnouncementOutputSchema,
   UpdateAvatarOutput,
   UpdateAvatarOutputSchema,
   UpdateEventBody,
@@ -909,6 +919,45 @@ export const api = {
           body: JSON.stringify(body),
         },
         UpdateOrgAboutOutputSchema
+      );
+    },
+    listAnnouncements: async (): Promise<ListAnnouncementsOutput> => {
+      return request<ListAnnouncementsOutput>(
+        "/api/v1/org/announcements",
+        { method: "GET" },
+        ListAnnouncementsOutputSchema
+      );
+    },
+    createAnnouncement: async (body: CreateAnnouncementInput): Promise<CreateAnnouncementOutput> => {
+      return request<CreateAnnouncementOutput>(
+        "/api/v1/org/announcements",
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+        CreateAnnouncementOutputSchema
+      );
+    },
+    updateAnnouncement: async (
+      id: string,
+      body: UpdateAnnouncementInput
+    ): Promise<UpdateAnnouncementOutput> => {
+      const path = `/api/v1/org/announcements/${encodeURIComponent(id)}`;
+      return request<UpdateAnnouncementOutput>(
+        path,
+        {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        },
+        UpdateAnnouncementOutputSchema
+      );
+    },
+    deleteAnnouncement: async (id: string): Promise<DeleteAnnouncementOutput> => {
+      const path = `/api/v1/org/announcements/${encodeURIComponent(id)}`;
+      return request<DeleteAnnouncementOutput>(
+        path,
+        { method: "DELETE" },
+        DeleteAnnouncementOutputSchema
       );
     },
   },

@@ -21,6 +21,8 @@ export default async function OrganisationPublicPage({
       <OrganisationPublicClient
         initialCommunity={data.community}
         initialEvents={data.events}
+        initialAnnouncements={data.announcements || []}
+        initialCoreMembers={data.coreMembers || []}
       />
     </main>
   );

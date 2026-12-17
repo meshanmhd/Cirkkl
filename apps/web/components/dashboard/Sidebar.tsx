@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calendar, Users, Info, Settings } from "lucide-react";
+import { Calendar, Megaphone, Users, Info, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { name: "Events", href: "/dashboard/events", icon: Calendar },
+  { name: "Announcements", href: "/dashboard/announcements", icon: Megaphone },
   { name: "Members", href: "/dashboard/members", icon: Users },
   { name: "About", href: "/dashboard/about", icon: Info },
 ];

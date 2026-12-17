@@ -263,8 +263,20 @@ export interface AdminAuditLogTable {
   created_at: Generated<Date>;
 }
 
+export interface OrgAnnouncementsTable {
+  id: string;
+  org_id: string;
+  title: string;
+  body: string;
+  links: string | string[];
+  is_pinned: boolean;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface Database {
   organisations: OrganisationsTable;
+  org_announcements: OrgAnnouncementsTable;
   profiles: ProfilesTable;
   events: EventsTable;
   tickets: TicketsTable;

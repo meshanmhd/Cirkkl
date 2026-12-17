@@ -507,6 +507,7 @@ export class EventService {
       ...base,
       ...summary,
       speakers,
+      organisationId: event.organisationId,
     };
   }
 

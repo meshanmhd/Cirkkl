@@ -4,6 +4,7 @@ import {
   CancelOrgMemberInviteInputSchema,
   CancelRegistrationInputSchema,
   ConfirmAttendanceInputSchema,
+  CreateAnnouncementInputSchema,
   CreateEventRoleInputSchema,
   DeleteEventRoleInputSchema,
   GetEventRolesInputSchema,
@@ -17,6 +18,7 @@ import {
   RespondOrgInviteInputSchema,
   ScanAttendanceInputSchema,
   ToggleAttendanceInputSchema,
+  UpdateAnnouncementInputSchema,
   UpdateMemberRoleInputSchema,
   UpdateOrgAboutInputSchema,
 } from "@cirkkl/contracts";
@@ -201,6 +203,36 @@ export function createOrgRoutes(orgService: OrgService) {
     const body = await c.req.json();
     const parsed = UpdateOrgAboutInputSchema.parse(body);
     const result = await orgService.updateOrgAbout(parsed, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/announcements", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.listOrgAnnouncements(caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/announcements", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const body = await c.req.json();
+    const parsed = CreateAnnouncementInputSchema.parse(body);
+    const result = await orgService.createOrgAnnouncement(parsed, caller);
+    return c.json(result, 201);
+  });
+
+  router.patch("/announcements/:announcementId", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const announcementId = c.req.param("announcementId")!;
+    const body = await c.req.json();
+    const parsed = UpdateAnnouncementInputSchema.parse(body);
+    const result = await orgService.updateOrgAnnouncement(announcementId, parsed, caller);
+    return c.json(result, 200);
+  });
+
+  router.delete("/announcements/:announcementId", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const announcementId = c.req.param("announcementId")!;
+    const result = await orgService.deleteOrgAnnouncement(announcementId, caller);
     return c.json(result, 200);
   });
 

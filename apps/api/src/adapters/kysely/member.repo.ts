@@ -74,7 +74,19 @@ export class KyselyMemberRepo implements MemberRepo {
     }
 
     const [rows, countRes] = await Promise.all([
-      query.orderBy("created_at", "asc").offset(offset).limit(limit).execute(),
+      query
+        .orderBy(
+          sql`CASE WHEN role IS NULL OR lower(role::text) IN ('member', 'admin') THEN 1 ELSE 0 END`,
+          "asc"
+        )
+        .orderBy(
+          sql`CASE lower(role::text) WHEN 'ceo' THEN 1 WHEN 'lead' THEN 2 WHEN 'co-lead' THEN 3 ELSE 4 END`,
+          "asc"
+        )
+        .orderBy("created_at", "asc")
+        .offset(offset)
+        .limit(limit)
+        .execute(),
       countQuery.executeTakeFirst(),
     ]);
 
