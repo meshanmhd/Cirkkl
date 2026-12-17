@@ -12,6 +12,7 @@ import { GeneralSettingsSection } from "./settings/GeneralSettingsTab";
 import { MembershipJoiningSection } from "./settings/MembershipJoiningTab";
 import { RolesPermissionsSection } from "./settings/RolesPermissionsTab";
 import { DangerZoneSection } from "./settings/DangerZoneTab";
+import { useDashboardPermissions } from "./DashboardPermissionsContext";
 
 const SECTIONS = [
   { id: "general", label: "General" },
@@ -31,7 +32,25 @@ export function OrgSettingsPage({
   initialSettings,
   initialRoles,
 }: OrgSettingsPageProps) {
-  const [activeSection, setActiveSection] = useState<SectionId>("general");
+  const { hasPermission, hasAnyPermission } = useDashboardPermissions();
+  const canManageSettings = hasPermission("community.manage_settings");
+  const canManageMembership = hasAnyPermission([
+    "community.manage_settings",
+    "community.manage_join_requests",
+  ]);
+  const canManageRoles = hasPermission("members.manage_roles");
+
+  const visibleSections = SECTIONS.filter((s) => {
+    if (s.id === "general") return canManageSettings;
+    if (s.id === "membership") return canManageMembership;
+    if (s.id === "roles") return canManageRoles;
+    if (s.id === "danger") return canManageSettings;
+    return true;
+  });
+
+  const [activeSection, setActiveSection] = useState<SectionId>(
+    visibleSections[0]?.id ?? "general"
+  );
   const [settings, setSettings] = useState<OrgSettings>(initialSettings);
   const [roles, setRoles] = useState<OrgRoleItem[]>(initialRoles);
   const [savingKeys, setSavingKeys] = useState<Record<string, boolean>>({});
@@ -51,14 +70,14 @@ export function OrgSettingsPage({
       const atBottom =
         window.innerHeight + window.scrollY >=
         document.documentElement.scrollHeight - 24;
-      if (atBottom) {
-        setActiveSection(SECTIONS[SECTIONS.length - 1].id);
+      if (atBottom && visibleSections.length > 0) {
+        setActiveSection(visibleSections[visibleSections.length - 1].id);
         return;
       }
 
       const threshold = 160;
-      let current: SectionId = SECTIONS[0].id;
-      for (const sec of SECTIONS) {
+      let current: SectionId = visibleSections[0]?.id ?? "general";
+      for (const sec of visibleSections) {
         const el = document.getElementById(sec.id);
         if (el && el.getBoundingClientRect().top <= threshold) {
           current = sec.id;
@@ -177,7 +196,7 @@ export function OrgSettingsPage({
         {/* Left Sticky Navigation */}
         <aside className="w-full lg:w-[220px] shrink-0 lg:sticky lg:top-[84px]">
           <nav className="flex lg:flex-col bg-white rounded-[16px] border border-[#E5E5EA] p-1.5 gap-1 overflow-x-auto">
-            {SECTIONS.map(({ id, label }) => {
+            {visibleSections.map(({ id, label }) => {
               const isActive = activeSection === id;
               return (
                 <button
@@ -207,34 +226,42 @@ export function OrgSettingsPage({
 
         {/* Settings Sections */}
         <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
-          <GeneralSettingsSection
-            settings={settings}
-            savingKeys={savingKeys}
-            onPatchSettings={handlePatchSettings}
-          />
+          {canManageSettings && (
+            <GeneralSettingsSection
+              settings={settings}
+              savingKeys={savingKeys}
+              onPatchSettings={handlePatchSettings}
+            />
+          )}
 
-          <MembershipJoiningSection
-            settings={settings}
-            savingKeys={savingKeys}
-            onPatchSettings={handlePatchSettings}
-          />
+          {canManageMembership && (
+            <MembershipJoiningSection
+              settings={settings}
+              savingKeys={savingKeys}
+              onPatchSettings={handlePatchSettings}
+            />
+          )}
 
-          <RolesPermissionsSection
-            settings={settings}
-            roles={roles}
-            savingKeys={savingKeys}
-            onPatchSettings={handlePatchSettings}
-            onRolesChanged={setRoles}
-            onSaved={(msg) => showToast("success", msg || "Saved the changes")}
-            onError={(msg) => showToast("error", msg)}
-          />
+          {canManageRoles && (
+            <RolesPermissionsSection
+              settings={settings}
+              roles={roles}
+              savingKeys={savingKeys}
+              onPatchSettings={handlePatchSettings}
+              onRolesChanged={setRoles}
+              onSaved={(msg) => showToast("success", msg || "Saved the changes")}
+              onError={(msg) => showToast("error", msg)}
+            />
+          )}
 
-          <DangerZoneSection
-            settings={settings}
-            onSettingsUpdated={setSettings}
-            onSaved={(msg) => showToast("success", msg || "Saved the changes")}
-            onError={(msg) => showToast("error", msg)}
-          />
+          {canManageSettings && (
+            <DangerZoneSection
+              settings={settings}
+              onSettingsUpdated={setSettings}
+              onSaved={(msg) => showToast("success", msg || "Saved the changes")}
+              onError={(msg) => showToast("error", msg)}
+            />
+          )}
         </div>
       </div>
     </div>

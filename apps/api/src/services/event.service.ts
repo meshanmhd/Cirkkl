@@ -110,7 +110,8 @@ export class EventService {
       caller,
       ["owner", "manager", "volunteer", "viewer"],
       this.eventRepo,
-      this.memberRepo
+      this.memberRepo,
+      this.orgRepo
     );
 
     const [tickets, hosts] = await Promise.all([
@@ -170,10 +171,31 @@ export class EventService {
     return { items };
   }
 
+  private async assertOrgPermission(caller: CallerContext, permission: "events.view" | "events.create" | "events.edit" | "events.delete"): Promise<string> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (caller.userId === caller.orgId) {
+      return caller.orgId;
+    }
+    if (this.memberRepo && this.orgRepo?.findRoleBySlug) {
+      const membership = await this.memberRepo.findByOrgAndUser(caller.orgId, caller.userId);
+      if (!membership) {
+        throw forbidden("Organisation membership required");
+      }
+      const role = await this.orgRepo.findRoleBySlug(caller.orgId, membership.role);
+      if (role && !role.permissions.includes(permission)) {
+        throw forbidden(`Missing required permission: ${permission}`);
+      }
+    }
+    return caller.orgId;
+  }
+
   async createEvent(input: any, caller: CallerContext): Promise<any> {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required to create events");
     }
+    await this.assertOrgPermission(caller, "events.create");
     if (this.orgRepo) {
       const org = await this.orgRepo.findById(caller.orgId);
       if (org?.isArchived) {
@@ -281,12 +303,15 @@ export class EventService {
   }
 
   async updateEvent(id: string, input: any, caller: CallerContext): Promise<any> {
+    await this.assertOrgPermission(caller, "events.edit");
     const { event: existing } = await assertEventManagementAccess(
       id,
       caller,
-      ["owner"],
+      ["owner", "manager"],
       this.eventRepo,
-      this.memberRepo
+      this.memberRepo,
+      this.orgRepo,
+      "events.edit"
     );
 
     const effStartDate = input.date !== undefined ? (parseDateStr(input.date) || "") : (parseDateStr(existing.startDate) || "");
@@ -434,12 +459,15 @@ export class EventService {
   }
 
   async deleteEvent(id: string, caller: CallerContext): Promise<{ success: boolean }> {
+    await this.assertOrgPermission(caller, "events.delete");
     const { event } = await assertEventManagementAccess(
       id,
       caller,
-      ["owner"],
+      ["owner", "manager"],
       this.eventRepo,
-      this.memberRepo
+      this.memberRepo,
+      this.orgRepo,
+      "events.delete"
     );
 
     await this.eventRepo.delete(event.id);
@@ -447,12 +475,15 @@ export class EventService {
   }
 
   async updateEventStatus(id: string, status: EventStatus, caller: CallerContext): Promise<{ success: boolean; status: EventStatus }> {
+    await this.assertOrgPermission(caller, "events.edit");
     const { event } = await assertEventManagementAccess(
       id,
       caller,
-      ["owner"],
+      ["owner", "manager"],
       this.eventRepo,
-      this.memberRepo
+      this.memberRepo,
+      this.orgRepo,
+      "events.edit"
     );
 
     const updated = await this.eventRepo.update(event.id, { status });
@@ -463,11 +494,9 @@ export class EventService {
     filters: { search?: string; status?: string; cursor?: string; limit?: number },
     caller: CallerContext
   ): Promise<{ items: any[]; nextCursor: string | null }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const orgId = await this.assertOrgPermission(caller, "events.view");
 
-    const res = await this.eventRepo.findOrgEvents(caller.orgId, filters);
+    const res = await this.eventRepo.findOrgEvents(orgId, filters);
     const items = res.items.map((e) => ({
       id: e.id,
       title: e.title,

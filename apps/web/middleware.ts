@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "@/lib/auth/cookies";
+import { ACCESS_TOKEN_COOKIE, MANAGING_ORG_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "@/lib/auth/cookies";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
@@ -212,7 +212,23 @@ export async function middleware(request: NextRequest) {
       }
     }
   } else {
-    if (path.startsWith("/dashboard") || path === "/verify-org" || path === "/pending-approval") {
+    if (path.startsWith("/dashboard")) {
+      const orgIdParam = request.nextUrl.searchParams.get("orgId")?.trim();
+
+      if (orgIdParam) {
+        const cleanUrl = new URL(path, request.url);
+        const res = NextResponse.redirect(cleanUrl);
+        if (refreshedTokens) {
+          res.cookies.set(ACCESS_TOKEN_COOKIE, refreshedTokens.accessToken, getCookieOptions(false));
+          res.cookies.set(REFRESH_TOKEN_COOKIE, refreshedTokens.refreshToken, getCookieOptions(true));
+        }
+        res.cookies.set(MANAGING_ORG_COOKIE, orgIdParam, {
+          ...getCookieOptions(false),
+          httpOnly: false,
+        });
+        return res;
+      }
+    } else if (path === "/verify-org" || path === "/pending-approval") {
       return createRedirectResponse(new URL("/", request.url), refreshedTokens);
     }
     if (isAuthPage) {

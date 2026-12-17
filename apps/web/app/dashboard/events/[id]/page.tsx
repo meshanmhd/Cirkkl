@@ -10,8 +10,8 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
   try {
     const [event, regData, roleData] = await Promise.all([
       api.events.getForOrg(id),
-      api.org.getEventRegistrations(id),
-      api.org.getEventRoles(id),
+      api.org.getEventRegistrations(id).catch(() => ({ items: [] })),
+      api.org.getEventRoles(id).catch(() => ({ roles: [], availableMembers: [], orgAdmin: undefined })),
     ]);
 
     const registrations = regData.items.map(r => ({
@@ -111,6 +111,7 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
         eventRoles={eventRoles}
         eventId={id}
         siteUrl={siteUrl}
+        userRole={((event as any).myRole as any) || "viewer"}
         orgAdmin={roleData.orgAdmin}
         teams={teams}
         teamMembers={teamMembers}

@@ -733,7 +733,7 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
           permissions: [
             "events.view", "events.create", "events.edit", "events.delete",
             "events.manage_registrations", "events.scan_attendance",
-            "announcements.view", "announcements.create", "announcements.delete",
+            "announcements.view", "announcements.create", "announcements.edit", "announcements.delete",
             "members.view", "members.invite", "members.manage_roles", "members.remove",
             "community.edit_about", "community.manage_settings", "community.manage_join_requests",
           ],
@@ -752,7 +752,7 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
           permissions: [
             "events.view", "events.create", "events.edit", "events.delete",
             "events.manage_registrations", "events.scan_attendance",
-            "announcements.view", "announcements.create", "announcements.delete",
+            "announcements.view", "announcements.create", "announcements.edit", "announcements.delete",
             "members.view", "members.invite", "members.manage_roles", "members.remove",
             "community.edit_about", "community.manage_settings", "community.manage_join_requests",
           ],
@@ -771,7 +771,7 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
           permissions: [
             "events.view", "events.create", "events.edit", "events.delete",
             "events.manage_registrations", "events.scan_attendance",
-            "announcements.view", "announcements.create",
+            "announcements.view", "announcements.create", "announcements.edit",
             "members.view", "community.manage_join_requests",
           ],
           memberCount: 0,
@@ -788,7 +788,7 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
           isSystem: true,
           permissions: [
             "events.view", "events.create", "events.edit", "events.manage_registrations", "events.scan_attendance",
-            "announcements.view", "announcements.create", "members.view",
+            "announcements.view", "announcements.create", "announcements.edit", "members.view",
           ],
           memberCount: 0,
           createdAt: now,

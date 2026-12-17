@@ -55,7 +55,14 @@ export class OrgService {
     caller: CallerContext,
     allowedRoles: readonly EventAccessRole[]
   ): Promise<{ event: Event; role: EventAccessRole }> {
-    return assertEventManagementAccess(eventId, caller, allowedRoles, this.eventRepo, this.memberRepo);
+    return assertEventManagementAccess(
+      eventId,
+      caller,
+      allowedRoles,
+      this.eventRepo,
+      this.memberRepo,
+      this.orgRepo
+    );
   }
 
   async getEventRegistrations(eventId: string, caller: CallerContext, pagination?: any): Promise<any> {
@@ -379,11 +386,9 @@ export class OrgService {
   }
 
   async listMembers(caller: CallerContext, filters?: any): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const orgId = await this.assertOrgPermission(caller, "members.view");
 
-    const res = await this.memberRepo.findManyByOrg(caller.orgId, filters);
+    const res = await this.memberRepo.findManyByOrg(orgId, filters);
     const seenUserIds = new Set<string>();
     const uniqueMembers = [];
     for (const m of res.items) {
@@ -430,9 +435,7 @@ export class OrgService {
   }
 
   async updateMemberRole(memberId: string, role: string, caller: CallerContext): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    await this.assertOrgPermission(caller, "members.manage_roles");
 
     const member = await this.memberRepo.findById(memberId);
     if (!member || member.organisationId !== caller.orgId) {
@@ -451,9 +454,7 @@ export class OrgService {
     memberId: string,
     caller: CallerContext
   ): Promise<{ success: boolean; memberId: string }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    await this.assertOrgPermission(caller, "members.remove");
 
     const member = await this.memberRepo.findById(memberId);
     if (!member || member.organisationId !== caller.orgId) {
@@ -518,19 +519,17 @@ export class OrgService {
   }
 
   async lookupMemberCandidate(identifier: string, caller: CallerContext): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const orgId = await this.assertOrgPermission(caller, "members.invite");
 
     const profile = await this.resolveCandidateProfile(identifier);
-    if (!profile || profile.userId === caller.orgId) {
+    if (!profile || profile.userId === orgId) {
       return { found: false, candidate: null };
     }
 
     const [existingMember, pendingInvite] = await Promise.all([
-      this.memberRepo.findByOrgAndUser(caller.orgId, profile.userId),
+      this.memberRepo.findByOrgAndUser(orgId, profile.userId),
       this.orgInviteRepo
-        ? this.orgInviteRepo.findPendingByOrgAndUser(caller.orgId, profile.userId)
+        ? this.orgInviteRepo.findPendingByOrgAndUser(orgId, profile.userId)
         : Promise.resolve(null),
     ]);
 
@@ -557,6 +556,7 @@ export class OrgService {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation access required");
     }
+    await this.assertOrgPermission(caller, "members.invite");
     if (!this.orgInviteRepo) {
       throw notFound("Organisation invites repository unavailable");
     }
@@ -651,16 +651,14 @@ export class OrgService {
   }
 
   async listMemberInvites(caller: CallerContext): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const orgId = await this.assertOrgPermission(caller, "members.view");
     if (!this.orgInviteRepo) {
       return { items: [] };
     }
 
     const [allInvites, membersRes] = await Promise.all([
-      this.orgInviteRepo.findByOrg(caller.orgId),
-      this.memberRepo.findManyByOrg(caller.orgId, {}, { page: 1, limit: 1000 }),
+      this.orgInviteRepo.findByOrg(orgId),
+      this.memberRepo.findManyByOrg(orgId, {}, { page: 1, limit: 1000 }),
     ]);
     const activeMemberUserIds = new Set(membersRes.items.map((m) => m.userId));
     const seenUsers = new Set<string>();
@@ -697,9 +695,7 @@ export class OrgService {
   }
 
   async cancelMemberInvite(inviteId: string, caller: CallerContext): Promise<{ success: boolean }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    await this.assertOrgPermission(caller, "members.invite");
     if (!this.orgInviteRepo) {
       throw notFound("Organisation invites repository unavailable");
     }
@@ -866,13 +862,11 @@ export class OrgService {
   }
 
   async getOrgAbout(caller: CallerContext): Promise<{ about: any }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const orgId = await this.assertOrgPermission(caller, "community.edit_about");
     if (!this.orgRepo) {
       throw notFound("Organisation repository unavailable");
     }
-    const org = await this.orgRepo.findById(caller.orgId);
+    const org = await this.orgRepo.findById(orgId);
     if (!org) {
       throw notFound("Organisation not found");
     }
@@ -880,13 +874,11 @@ export class OrgService {
   }
 
   async updateOrgAbout(input: any, caller: CallerContext): Promise<{ about: any }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const orgId = await this.assertOrgPermission(caller, "community.edit_about");
     if (!this.orgRepo) {
       throw notFound("Organisation repository unavailable");
     }
-    const existing = await this.orgRepo.findById(caller.orgId);
+    const existing = await this.orgRepo.findById(orgId);
     if (!existing) {
       throw notFound("Organisation not found");
     }
@@ -943,7 +935,7 @@ export class OrgService {
       }
     }
 
-    const updated = await this.orgRepo.update(caller.orgId, updateData);
+    const updated = await this.orgRepo.update(caller.orgId!, updateData);
     return { about: this.mapOrgAbout(updated) };
   }
 
@@ -1220,6 +1212,7 @@ export class OrgService {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required");
     }
+    await this.assertOrgPermission(caller, "announcements.view");
     if (!this.orgRepo?.listAnnouncements) {
       return { items: [] };
     }
@@ -1246,6 +1239,7 @@ export class OrgService {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required");
     }
+    await this.assertOrgPermission(caller, "announcements.create");
     if (!this.orgRepo?.createAnnouncement) {
       throw badRequest("Announcements are not supported");
     }
@@ -1285,6 +1279,7 @@ export class OrgService {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required");
     }
+    await this.assertOrgPermission(caller, "announcements.edit");
     if (!this.orgRepo?.updateAnnouncement) {
       throw badRequest("Announcements are not supported");
     }
@@ -1316,6 +1311,7 @@ export class OrgService {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required");
     }
+    await this.assertOrgPermission(caller, "announcements.delete");
     if (this.orgRepo?.deleteAnnouncement) {
       await this.orgRepo.deleteAnnouncement(caller.orgId, announcementId);
     }
@@ -1434,12 +1430,72 @@ export class OrgService {
     return { joined: false };
   }
 
-  private async assertOrgPermission(caller: CallerContext, permission: OrgPermission): Promise<void> {
+  async getOrgManagementContext(caller: CallerContext): Promise<{
+    orgId: string;
+    orgName: string;
+    logoUrl: string | null;
+    bannerUrl: string | null;
+    isOwner: boolean;
+    role: { name: string; slug: string; color: string };
+    permissions: OrgPermission[];
+  }> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+
+    const isOwner = caller.userId === caller.orgId || org.ownerId === caller.userId;
+    if (isOwner) {
+      return {
+        orgId: org.id,
+        orgName: org.name,
+        logoUrl: org.logoUrl ?? null,
+        bannerUrl: org.bannerUrl ?? null,
+        isOwner: true,
+        role: { name: "Owner", slug: "owner", color: "#111111" },
+        permissions: [...ORG_PERMISSION_KEYS],
+      };
+    }
+
+    const membership = await this.memberRepo.findByOrgAndUser(caller.orgId, caller.userId);
+    if (!membership) {
+      throw forbidden("Organisation membership required");
+    }
+
+    const role = this.orgRepo?.findRoleBySlug
+      ? await this.orgRepo.findRoleBySlug(caller.orgId, membership.role)
+      : null;
+
+    const validPermSet = new Set<string>(ORG_PERMISSION_KEYS);
+    const resolvedPermissions = (
+      role?.permissions?.filter((p): p is OrgPermission => validPermSet.has(p)) ??
+      (["events.view", "announcements.view", "members.view"] as OrgPermission[])
+    );
+
+    return {
+      orgId: org.id,
+      orgName: org.name,
+      logoUrl: org.logoUrl ?? null,
+      bannerUrl: org.bannerUrl ?? null,
+      isOwner: false,
+      role: {
+        name: role?.name || membership.role || "Member",
+        slug: role?.slug || membership.role || "member",
+        color: role?.color || "#6E6E73",
+      },
+      permissions: resolvedPermissions,
+    };
+  }
+
+  private async assertOrgPermission(caller: CallerContext, permission: OrgPermission): Promise<string> {
     if (!caller.orgId) {
       throw forbidden("Organisation access required");
     }
     if (caller.userId === caller.orgId) {
-      return;
+      return caller.orgId;
     }
     const membership = await this.memberRepo.findByOrgAndUser(caller.orgId, caller.userId);
     if (!membership) {
@@ -1451,6 +1507,7 @@ export class OrgService {
         throw forbidden(`Missing required permission: ${permission}`);
       }
     }
+    return caller.orgId;
   }
 
   private async logOrgActivity(
@@ -1783,6 +1840,31 @@ export class OrgService {
     );
   }
 
+  private normalizeAndValidatePermissions(permissions: string[]): string[] {
+    const unique = Array.from(new Set(permissions));
+    const permSet = new Set(unique);
+    const prerequisites: Record<string, string> = {
+      "events.create": "events.view",
+      "events.edit": "events.view",
+      "events.delete": "events.view",
+      "events.manage_registrations": "events.view",
+      "events.scan_attendance": "events.view",
+      "announcements.create": "announcements.view",
+      "announcements.edit": "announcements.view",
+      "announcements.delete": "announcements.view",
+      "members.invite": "members.view",
+      "members.manage_roles": "members.view",
+      "members.remove": "members.view",
+    };
+    for (const perm of unique) {
+      const req = prerequisites[perm];
+      if (req && !permSet.has(req)) {
+        throw badRequest(`Permission "${perm}" requires "${req}" to be enabled`);
+      }
+    }
+    return unique;
+  }
+
   async createOrgRole(
     input: { name: string; description?: string | null; color?: string; permissions: string[] },
     caller: CallerContext
@@ -1801,12 +1883,14 @@ export class OrgService {
       throw conflict(`A role named "${input.name.trim()}" already exists`);
     }
 
+    const validatedPermissions = this.normalizeAndValidatePermissions(input.permissions);
+
     const created = await this.orgRepo.createRole(caller.orgId!, {
       name: input.name.trim(),
       slug: baseSlug,
       description: input.description?.trim() || null,
       color: input.color || "#6E6E73",
-      permissions: Array.from(new Set(input.permissions)),
+      permissions: validatedPermissions,
     });
 
     await this.logOrgActivity(
@@ -1870,10 +1954,10 @@ export class OrgService {
       updateData.color = input.color;
     }
     if (input.permissions !== undefined) {
-      let nextPerms = Array.from(new Set(input.permissions));
-      if (existing.slug === "owner") {
-        nextPerms = [...ORG_PERMISSION_KEYS];
-      }
+      let nextPerms =
+        existing.slug === "owner"
+          ? [...ORG_PERMISSION_KEYS]
+          : this.normalizeAndValidatePermissions(input.permissions);
       updateData.permissions = nextPerms;
     }
 

@@ -56,6 +56,8 @@ import {
   GetMineRegistrationOutputSchema,
   GetOrgAboutOutput,
   GetOrgAboutOutputSchema,
+  GetOrgContextOutput,
+  GetOrgContextOutputSchema,
   GetOrgEventRegistrationsOutput,
   GetOrgEventRegistrationsOutputSchema,
   GetOrgSettingsOutput,
@@ -186,7 +188,7 @@ import {
   VerifyOrgOtpOutput,
   VerifyOrgOtpOutputSchema,
 } from "@cirkkl/contracts";
-import { ACCESS_TOKEN_COOKIE } from "@/lib/auth/cookies";
+import { ACCESS_TOKEN_COOKIE, MANAGING_ORG_COOKIE } from "@/lib/auth/cookies";
 
 export type {
   NotificationItem,
@@ -199,6 +201,7 @@ export type {
   OrgPermission,
   OrgRoleItem,
   OrgSettings,
+  GetOrgContextOutput,
   UpdateOrgSettingsInput,
   MemberInviteCandidate,
   EventRoleMember,
@@ -281,15 +284,20 @@ export function getErrorMessage(err: unknown, fallback: string = "An error occur
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
 async function getServerAccessToken(): Promise<string | undefined> {
+  const { token } = await getServerAuthCookies();
+  return token;
+}
+
+async function getServerAuthCookies(): Promise<{ token?: string; managingOrgId?: string }> {
   try {
     const { cookies } = await import("next/headers");
     const cookieStore = await cookies();
     const token = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
-    console.log('[API] getServerAccessToken:', token ? `Found (${token.substring(0, 20)}...)` : 'NOT FOUND');
-    return token;
+    const managingOrgId = cookieStore.get(MANAGING_ORG_COOKIE)?.value?.trim();
+    return { token, managingOrgId: managingOrgId || undefined };
   } catch (error) {
-    console.log('[API] getServerAccessToken error:', error);
-    return undefined;
+    console.log('[API] getServerAuthCookies error:', error);
+    return {};
   }
 }
 
@@ -325,10 +333,13 @@ async function request<T>(
     if (proxySecret) {
       headers.set("x-internal-proxy-secret", proxySecret);
     }
-    if (!headers.has("Authorization")) {
-      const serverToken = await getServerAccessToken();
-      if (serverToken) {
+    if (!headers.has("Authorization") || !headers.has("x-org-id")) {
+      const { token: serverToken, managingOrgId } = await getServerAuthCookies();
+      if (serverToken && !headers.has("Authorization")) {
         headers.set("Authorization", `Bearer ${serverToken}`);
+      }
+      if (managingOrgId && !headers.has("x-org-id")) {
+        headers.set("x-org-id", managingOrgId);
       }
     }
   }
@@ -810,6 +821,9 @@ export const api = {
     },
   },
   org: {
+    getContext: async (): Promise<GetOrgContextOutput> => {
+      return request<GetOrgContextOutput>("/api/v1/org/context", { method: "GET" }, GetOrgContextOutputSchema);
+    },
     getEventRegistrations: async (
       eventId: string,
       params?: { status?: RegistrationStatus; search?: string; page?: number; limit?: number }

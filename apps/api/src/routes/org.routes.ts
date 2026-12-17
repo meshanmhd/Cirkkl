@@ -36,6 +36,12 @@ export function createOrgRoutes(orgService: OrgService) {
 
   router.use("*", requireUser());
 
+  router.get("/context", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.getOrgManagementContext(caller);
+    return c.json(result, 200);
+  });
+
   router.get("/events/:eventId/registrations", async (c) => {
     const caller = c.get("caller");
     const eventId = c.req.param("eventId");

@@ -1,6 +1,6 @@
 import { randomInt } from "crypto";
 import { AuthProvider } from "../ports/auth.provider";
-import { OrganisationRepo, ProfileRepo } from "../ports/repositories";
+import { MemberRepo, OrganisationRepo, ProfileRepo } from "../ports/repositories";
 import { UserRole } from "../ports/domain";
 import { badRequest, tooManyRequests } from "../errors";
 import { RateLimiter } from "./rate-limiter";
@@ -21,7 +21,8 @@ export class AuthService {
   constructor(
     private readonly authProvider: AuthProvider,
     private readonly orgRepo: OrganisationRepo,
-    private readonly profileRepo?: ProfileRepo
+    private readonly profileRepo?: ProfileRepo,
+    private readonly memberRepo?: MemberRepo
   ) {}
 
   async signup(input: {
@@ -233,7 +234,7 @@ export class AuthService {
     return true;
   }
 
-  async getCaller(token: string): Promise<CallerContext> {
+  async getCaller(token: string, requestedOrgId?: string): Promise<CallerContext> {
     const { userId, email } = await this.authProvider.verifyToken(token);
     const org = (await this.orgRepo.findById(userId)) ?? (await this.orgRepo.findByOwnerId(userId));
 
@@ -245,6 +246,23 @@ export class AuthService {
         orgId: org.id,
         isOrgApproved: org.status === "approved" && org.isOtpVerified,
       };
+    }
+
+    const trimmedOrgId = requestedOrgId?.trim();
+    if (trimmedOrgId && this.memberRepo) {
+      const targetOrg = await this.orgRepo.findById(trimmedOrgId);
+      if (targetOrg && targetOrg.status === "approved" && targetOrg.isOtpVerified) {
+        const membership = await this.memberRepo.findByOrgAndUser(targetOrg.id, userId);
+        if (membership) {
+          return {
+            userId,
+            email,
+            role: "attendee",
+            orgId: targetOrg.id,
+            isOrgApproved: true,
+          };
+        }
+      }
     }
 
     return {

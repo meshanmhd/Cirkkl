@@ -1,5 +1,6 @@
 import { Event } from "../ports/domain";
-import { EventRepo, MemberRepo } from "../ports/repositories";
+import { EventRepo, MemberRepo, OrganisationRepo } from "../ports/repositories";
+import { OrgPermission } from "@cirkkl/contracts";
 import { CallerContext } from "./auth.service";
 import { forbidden, notFound, unauthorized } from "../errors";
 
@@ -48,7 +49,9 @@ export async function resolveEventManagementRole(
   event: Pick<Event, "id" | "organisationId">,
   caller: CallerContext | undefined,
   eventRepo: EventRepo,
-  memberRepo?: MemberRepo
+  memberRepo?: MemberRepo,
+  orgRepo?: OrganisationRepo,
+  requiredOrgPermission?: OrgPermission
 ): Promise<EventAccessRole | null> {
   if (!caller) return null;
 
@@ -56,18 +59,36 @@ export async function resolveEventManagementRole(
     if (caller.isOrgApproved === false) {
       throw forbidden("Organisation is pending approval or OTP verification");
     }
-    return "owner";
+    if (caller.userId === caller.orgId) {
+      return "owner";
+    }
   }
+
+  let bestRole: EventManagementRole | null = null;
 
   if (memberRepo) {
     const membership = await memberRepo.findByOrgAndUser(event.organisationId, caller.userId);
     if (!membership) {
       return null;
     }
+
+    if (orgRepo?.findRoleBySlug && caller.orgId === event.organisationId) {
+      const orgRole = await orgRepo.findRoleBySlug(event.organisationId, membership.role);
+      const perms = orgRole?.permissions ?? [];
+      if (requiredOrgPermission && perms.includes(requiredOrgPermission)) {
+        return "manager";
+      }
+      if (perms.includes("events.edit") || perms.includes("events.manage_registrations")) {
+        bestRole = "manager";
+      } else if (perms.includes("events.scan_attendance")) {
+        bestRole = "volunteer";
+      } else if (perms.includes("events.view")) {
+        bestRole = "viewer";
+      }
+    }
   }
 
   const roles = await eventRepo.findRoles(event.id);
-  let bestRole: EventManagementRole | null = null;
   for (const r of roles) {
     if (r.userId !== caller.userId || !MANAGEMENT_ROLE_SET.has(r.role)) continue;
     const candidate = r.role as EventManagementRole;
@@ -86,7 +107,9 @@ export async function assertEventManagementAccess(
   caller: CallerContext | undefined,
   allowedRoles: readonly EventAccessRole[],
   eventRepo: EventRepo,
-  memberRepo?: MemberRepo
+  memberRepo?: MemberRepo,
+  orgRepo?: OrganisationRepo,
+  requiredOrgPermission?: OrgPermission
 ): Promise<{ event: Event; role: EventAccessRole }> {
   if (!caller) {
     throw unauthorized("Authentication required");
@@ -97,7 +120,14 @@ export async function assertEventManagementAccess(
     throw notFound("Event not found");
   }
 
-  const role = await resolveEventManagementRole(event, caller, eventRepo, memberRepo);
+  const role = await resolveEventManagementRole(
+    event,
+    caller,
+    eventRepo,
+    memberRepo,
+    orgRepo,
+    requiredOrgPermission
+  );
   if (!role) {
     if (caller.orgId && event.organisationId !== caller.orgId) {
       throw forbidden("You do not own this event");

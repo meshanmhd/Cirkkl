@@ -58,6 +58,7 @@ const PERMISSION_GROUPS: Array<{
     items: [
       { key: "announcements.view", label: "View announcements", description: "Read community announcements" },
       { key: "announcements.create", label: "Create announcements", description: "Publish new announcements" },
+      { key: "announcements.edit", label: "Edit announcements", description: "Modify existing announcements and pin status" },
       { key: "announcements.delete", label: "Delete announcements", description: "Remove published announcements" },
     ],
   },
@@ -79,6 +80,20 @@ const PERMISSION_GROUPS: Array<{
     ],
   },
 ];
+
+const PERMISSION_PREREQUISITES: Partial<Record<OrgPermission, OrgPermission>> = {
+  "events.create": "events.view",
+  "events.edit": "events.view",
+  "events.delete": "events.view",
+  "events.manage_registrations": "events.view",
+  "events.scan_attendance": "events.view",
+  "announcements.create": "announcements.view",
+  "announcements.edit": "announcements.view",
+  "announcements.delete": "announcements.view",
+  "members.invite": "members.view",
+  "members.manage_roles": "members.view",
+  "members.remove": "members.view",
+};
 
 interface RolesPermissionsSectionProps {
   settings: OrgSettings;
@@ -133,9 +148,17 @@ export function RolesPermissionsSection({
 
   function togglePermission(key: OrgPermission) {
     if (editingRole?.slug === "owner") return;
-    setRolePermissions((prev) =>
-      prev.includes(key) ? prev.filter((p) => p !== key) : [...prev, key]
-    );
+    setRolePermissions((prev) => {
+      const prereq = PERMISSION_PREREQUISITES[key];
+      if (!prev.includes(key)) {
+        if (prereq && !prev.includes(prereq)) {
+          return prev;
+        }
+        return [...prev, key];
+      }
+      // Unchecking a prerequisite also unchecks all permissions that depend on it
+      return prev.filter((p) => p !== key && PERMISSION_PREREQUISITES[p] !== key);
+    });
   }
 
   function toggleCategoryPermissions(keys: OrgPermission[]) {
@@ -435,17 +458,24 @@ export function RolesPermissionsSection({
                         <div className="divide-y divide-[#F0F0F3]">
                           {group.items.map((perm) => {
                             const checked = rolePermissions.includes(perm.key);
+                            const prereq = PERMISSION_PREREQUISITES[perm.key];
+                            const prereqMissing = Boolean(prereq && !rolePermissions.includes(prereq));
+                            const isDisabled = editingRole?.slug === "owner" || prereqMissing;
                             return (
                               <label
                                 key={perm.key}
-                                className="px-3.5 py-2.5 flex items-start gap-3 cursor-pointer hover:bg-[#FAFAFB]"
+                                className={`px-3.5 py-2.5 flex items-start gap-3 ${
+                                  isDisabled
+                                    ? "opacity-50 cursor-not-allowed"
+                                    : "cursor-pointer hover:bg-[#FAFAFB]"
+                                }`}
                               >
                                 <input
                                   type="checkbox"
-                                  disabled={editingRole?.slug === "owner"}
+                                  disabled={isDisabled}
                                   checked={checked}
                                   onChange={() => togglePermission(perm.key)}
-                                  className="mt-0.5 h-4 w-4 accent-[#111111] rounded cursor-pointer disabled:opacity-60"
+                                  className="mt-0.5 h-4 w-4 accent-[#111111] rounded cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                                 />
                                 <div className="min-w-0">
                                   <p className="text-[13px] font-medium text-[#111111]">

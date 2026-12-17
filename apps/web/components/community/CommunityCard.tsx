@@ -6,16 +6,23 @@ import type { PublicCommunityItem } from "@cirkkl/contracts";
 
 interface CommunityCardProps {
   community: PublicCommunityItem;
+  href?: string;
+  openInNewTab?: boolean;
 }
 
-export default function CommunityCard({ community }: CommunityCardProps) {
+export default function CommunityCard({ community, href, openInNewTab }: CommunityCardProps) {
   const summary =
     community.tagline?.trim() ||
     community.description?.trim() ||
     "Community organisation on Cirkkl.";
 
   return (
-    <Link href={`/organisations/${community.id}`} className="group block h-full w-full">
+    <Link
+      href={href || `/organisations/${community.id}`}
+      target={openInNewTab ? "_blank" : undefined}
+      rel={openInNewTab ? "noopener noreferrer" : undefined}
+      className="group block h-full w-full"
+    >
       <article className="relative h-full rounded-[16px] bg-white border border-[#E5E5EA] hover:border-[#C7C7CC] overflow-hidden transition-colors duration-200 flex flex-col">
         {/* Banner */}
         <div className="relative h-36 sm:h-40 w-full bg-[#F5F5F7] overflow-hidden shrink-0">

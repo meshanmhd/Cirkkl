@@ -532,11 +532,10 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
         )}
         <aside className="hidden lg:block w-48 shrink-0">
           <div className={`sticky ${standalone ? "top-[104px]" : "top-[160px]"} bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex flex-col gap-0.5`}>
-            {visibleSections.map(({ id, label, icon: Icon }) => (
+            {visibleSections.map(({ id, label }) => (
               <button key={id} onClick={() => setActiveSection(id)}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"}`}
+                className={`flex items-center px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"}`}
                 style={activeSection === id ? { background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" } : {}}>
-                <Icon size={14} strokeWidth={1.8} />
                 {label}
               </button>
             ))}
@@ -925,7 +924,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
           )}
 
           {activeSection === "roles" && canManageRoles && (
-            <SectionCard id="roles" title="Roles" subtitle="Grant org members access to manage this event"
+            <SectionCard id="roles" title="Event Roles"
               action={<button onClick={openAddRoleModal} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}><UserPlus size={13} />Add Member</button>}>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#6E6E73] mb-1">
                 {ROLE_OPTIONS.map((r, i) => (

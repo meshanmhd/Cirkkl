@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api, getErrorMessage } from "@/lib/api";
+import { useDashboardPermissions } from "./DashboardPermissionsContext";
 import {
   formatAnnouncementTime,
   isValidAnnouncementUrl,
@@ -46,6 +47,10 @@ interface AnnouncementsManagerProps {
 }
 
 export function AnnouncementsManager({ initialAnnouncements }: AnnouncementsManagerProps) {
+  const { hasPermission } = useDashboardPermissions();
+  const canCreate = hasPermission("announcements.create");
+  const canEdit = hasPermission("announcements.edit");
+  const canDelete = hasPermission("announcements.delete");
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(initialAnnouncements);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -164,17 +169,19 @@ export function AnnouncementsManager({ initialAnnouncements }: AnnouncementsMana
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-end">
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-[14px] font-semibold text-[#111111] transition-all duration-200 hover:opacity-90 active:scale-[0.98]"
-          style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
-        >
-          <Plus style={{ width: "16px", height: "16px" }} strokeWidth={2.5} />
-          New Announcement
-        </button>
-      </div>
+      {canCreate && (
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-[14px] font-semibold text-[#111111] transition-all duration-200 hover:opacity-90 active:scale-[0.98]"
+            style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+          >
+            <Plus style={{ width: "16px", height: "16px" }} strokeWidth={2.5} />
+            New Announcement
+          </button>
+        </div>
+      )}
 
       <div className="bg-white rounded-[16px] border border-[#E5E5EA] overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E5EA] gap-4 flex-wrap">
@@ -264,42 +271,48 @@ export function AnnouncementsManager({ initialAnnouncements }: AnnouncementsMana
                     </p>
                   </div>
 
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      disabled={deletingId === item.id}
-                      className="w-8 h-8 rounded-lg text-[#9E9EA7] hover:text-[#111111] hover:bg-[#F0F0F3] transition-colors flex items-center justify-center shrink-0 focus:outline-none disabled:opacity-50"
-                      aria-label="Announcement options"
-                    >
-                      {deletingId === item.id ? (
-                        <Loader2 size={15} className="animate-spin" />
-                      ) : (
-                        <MoreHorizontal size={16} />
-                      )}
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      side="bottom"
-                      align="end"
-                      sideOffset={-32}
-                      className="w-40 rounded-2xl border border-[#E5E5EA] bg-white p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
-                    >
-                      <DropdownMenuItem
-                        onClick={() => openEditModal(item)}
-                        className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#111111] cursor-pointer focus:bg-[#F5F5F7]"
+                  {(canEdit || canDelete) && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        disabled={deletingId === item.id}
+                        className="w-8 h-8 rounded-lg text-[#9E9EA7] hover:text-[#111111] hover:bg-[#F0F0F3] transition-colors flex items-center justify-center shrink-0 focus:outline-none disabled:opacity-50"
+                        aria-label="Announcement options"
                       >
-                        <Pencil size={14} className="text-[#6E6E73]" />
-                        <span>Edit</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator className="my-1 bg-[#F0F0F3]" />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => handleDelete(item.id)}
-                        className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-red-600 cursor-pointer hover:bg-red-50 hover:text-red-700 focus:bg-red-50 focus:text-red-700 transition-colors"
+                        {deletingId === item.id ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : (
+                          <MoreHorizontal size={16} />
+                        )}
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        side="bottom"
+                        align="end"
+                        sideOffset={-32}
+                        className="w-40 rounded-2xl border border-[#E5E5EA] bg-white p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
                       >
-                        <Trash2 size={14} />
-                        <span>Delete</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                        {canEdit && (
+                          <DropdownMenuItem
+                            onClick={() => openEditModal(item)}
+                            className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#111111] cursor-pointer focus:bg-[#F5F5F7]"
+                          >
+                            <Pencil size={14} className="text-[#6E6E73]" />
+                            <span>Edit</span>
+                          </DropdownMenuItem>
+                        )}
+                        {canEdit && canDelete && <DropdownMenuSeparator className="my-1 bg-[#F0F0F3]" />}
+                        {canDelete && (
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={() => handleDelete(item.id)}
+                            className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-red-600 cursor-pointer hover:bg-red-50 hover:text-red-700 focus:bg-red-50 focus:text-red-700 transition-colors"
+                          >
+                            <Trash2 size={14} />
+                            <span>Delete</span>
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </div>
               );
             })}

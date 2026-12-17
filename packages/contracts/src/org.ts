@@ -880,6 +880,7 @@ export const ORG_PERMISSION_KEYS = [
   "events.scan_attendance",
   "announcements.view",
   "announcements.create",
+  "announcements.edit",
   "announcements.delete",
   "members.view",
   "members.invite",
@@ -1065,3 +1066,18 @@ export const DeleteCommunityOutputSchema = z.object({
   success: z.boolean(),
 });
 export type DeleteCommunityOutput = z.infer<typeof DeleteCommunityOutputSchema>;
+
+export const GetOrgContextOutputSchema = z.object({
+  orgId: z.string().uuid(),
+  orgName: z.string(),
+  logoUrl: z.string().nullable().optional(),
+  bannerUrl: z.string().nullable().optional(),
+  isOwner: z.boolean(),
+  role: z.object({
+    name: z.string(),
+    slug: z.string(),
+    color: z.string(),
+  }),
+  permissions: z.array(OrgPermissionSchema),
+});
+export type GetOrgContextOutput = z.infer<typeof GetOrgContextOutputSchema>;
