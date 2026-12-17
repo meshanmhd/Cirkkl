@@ -25,7 +25,7 @@ const COMMUNITY_CATEGORIES = [
 ];
 
 type SortOption = "popular" | "recent" | "alphabetical";
-type VerifiedFilter = "all" | "verified" | "independent" | "joined";
+type VerifiedFilter = "all" | "verified" | "independent" | "joined" | "managing";
 
 export default function CommunityClient() {
   const [search, setSearch] = useState("");
@@ -40,16 +40,29 @@ export default function CommunityClient() {
   const fetchCommunities = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.communities.list({
-        search: search.trim() || undefined,
-        category: categoryFilter === "All" ? undefined : categoryFilter,
-        verifiedFilter,
-        sort: sortBy,
-        page,
-        limit: COMMUNITIES_PER_PAGE,
-      });
-      setCommunities(res.items || []);
-      setTotalPages(res.meta?.totalPages ?? 0);
+      if (verifiedFilter === "managing") {
+        const res = await api.communities.mine({
+          relation: "managing",
+          search: search.trim() || undefined,
+          category: categoryFilter === "All" ? undefined : categoryFilter,
+          sort: sortBy,
+          page,
+          limit: COMMUNITIES_PER_PAGE,
+        });
+        setCommunities(res.items || []);
+        setTotalPages(res.meta?.totalPages ?? 0);
+      } else {
+        const res = await api.communities.list({
+          search: search.trim() || undefined,
+          category: categoryFilter === "All" ? undefined : categoryFilter,
+          verifiedFilter,
+          sort: sortBy,
+          page,
+          limit: COMMUNITIES_PER_PAGE,
+        });
+        setCommunities(res.items || []);
+        setTotalPages(res.meta?.totalPages ?? 0);
+      }
     } catch {
       setCommunities([]);
       setTotalPages(0);
@@ -95,6 +108,7 @@ export default function CommunityClient() {
               <TabsTrigger value="verified" className="flex-1 sm:flex-initial px-4">Verified</TabsTrigger>
               <TabsTrigger value="independent" className="flex-1 sm:flex-initial px-5">Independent</TabsTrigger>
               <TabsTrigger value="joined" className="flex-1 sm:flex-initial px-4">Joined</TabsTrigger>
+              <TabsTrigger value="managing" className="flex-1 sm:flex-initial px-4">Managing</TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -254,19 +268,28 @@ export default function CommunityClient() {
                 ? `No communities matching "${search}"`
                 : verifiedFilter === "joined"
                   ? "No joined communities yet"
-                  : "No communities found"}
+                  : verifiedFilter === "managing"
+                    ? "Not managing any communities yet"
+                    : "No communities found"}
             </h2>
             <p className="text-sm text-[#6E6E73] max-w-sm">
               {verifiedFilter === "joined" && !search
                 ? "Communities you join will appear here."
-                : "Try adjusting your search or filter to discover other organisations."}
+                : verifiedFilter === "managing" && !search
+                  ? "Communities you lead or manage will appear here."
+                  : "Try adjusting your search or filter to discover other organisations."}
             </p>
           </div>
         ) : (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
               {communities.map((community) => (
-                <CommunityCard key={community.id} community={community} />
+                <CommunityCard
+                  key={community.id}
+                  community={community}
+                  href={verifiedFilter === "managing" ? `/dashboard?orgId=${community.id}` : undefined}
+                  openInNewTab={verifiedFilter === "managing"}
+                />
               ))}
             </div>
             {totalPages > 1 && (

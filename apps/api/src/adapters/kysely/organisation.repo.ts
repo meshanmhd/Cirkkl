@@ -518,8 +518,10 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       };
     });
 
-    if (filters?.relation === "joined" || filters?.relation === "managing") {
-      mapped = mapped.filter((item) => item.relation === filters.relation);
+    if (filters?.relation === "joined") {
+      mapped = mapped.filter((item) => roleByOrgId.has(item.id));
+    } else if (filters?.relation === "managing") {
+      mapped = mapped.filter((item) => item.relation === "managing");
     }
 
     const enriched = await this.enrichAndSortCommunities(mapped, filters?.sort ?? "recent");
