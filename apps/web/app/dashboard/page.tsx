@@ -19,11 +19,7 @@ export default async function DashboardPage() {
     if (perms.has("community.edit_about")) {
       redirect("/dashboard/about");
     }
-    if (
-      perms.has("community.manage_settings") ||
-      perms.has("community.manage_join_requests") ||
-      perms.has("members.manage_roles")
-    ) {
+    if (ctx.isOwner || perms.has("community.manage_settings")) {
       redirect("/dashboard/settings");
     }
     redirect("/profile");

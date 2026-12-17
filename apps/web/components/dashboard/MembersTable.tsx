@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { updateMemberRole } from "@/app/actions/members";
-import { api, getErrorMessage, MemberInviteCandidate, OrgMemberInviteItem } from "@/lib/api";
+import { api, getErrorMessage, MemberInviteCandidate, OrgMemberInviteItem, OrgRoleItem } from "@/lib/api";
 import { useDashboardPermissions } from "./DashboardPermissionsContext";
 import { Search, MoreHorizontal, UserCheck, Users, Loader2, Check, Mail, X, RefreshCw } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -56,6 +56,7 @@ function formatDate(dateStr: string | null) {
 interface MembersTableProps {
   members: MemberRow[];
   initialInvites?: OrgMemberInviteItem[];
+  orgRoles?: OrgRoleItem[];
 }
 
 const DEPARTMENTS = [
@@ -72,19 +73,28 @@ const DEPARTMENTS = [
   "BME",
 ];
 
-const ROLES = ["All Roles", "CEO", "Lead", "Co-Lead", "Member"];
-const INVITE_ROLES = [
+const DEFAULT_INVITE_ROLES = [
   { value: "member", label: "Member" },
   { value: "co-lead", label: "Co-Lead" },
   { value: "lead", label: "Lead" },
   { value: "ceo", label: "CEO" },
-] as const;
+];
 
-export function MembersTable({ members: initialMembers, initialInvites = [] }: MembersTableProps) {
+export function MembersTable({ members: initialMembers, initialInvites = [], orgRoles = [] }: MembersTableProps) {
   const { hasPermission } = useDashboardPermissions();
   const canInvite = hasPermission("members.invite");
   const canManageRoles = hasPermission("members.manage_roles");
   const canRemove = hasPermission("members.remove");
+  const assignableRoles = useMemo(() => {
+    const custom = orgRoles
+      .filter((r) => r.slug.toLowerCase() !== "owner")
+      .map((r) => ({ value: r.slug.toLowerCase(), label: r.name }));
+    return custom.length > 0 ? custom : DEFAULT_INVITE_ROLES;
+  }, [orgRoles]);
+  const ROLES = useMemo(
+    () => ["All Roles", ...assignableRoles.map((r) => r.label)],
+    [assignableRoles]
+  );
   const [members, setMembers] = useState<MemberRow[]>(initialMembers);
   const [invites, setInvites] = useState<OrgMemberInviteItem[]>(initialInvites);
   const [search, setSearch] = useState("");
@@ -102,7 +112,7 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState("");
   const [candidate, setCandidate] = useState<MemberInviteCandidate | null>(null);
-  const [inviteRole, setInviteRole] = useState<"ceo" | "lead" | "co-lead" | "member">("member");
+  const [inviteRole, setInviteRole] = useState<string>("member");
   const [inviting, setInviting] = useState(false);
   const [inviteSuccess, setInviteSuccess] = useState("");
 
@@ -831,7 +841,7 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
                 onChange={(e) => setEditingRole(e.target.value)}
                 className="h-10 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#9E9EA7]"
               >
-                {INVITE_ROLES.map((r) => (
+                {assignableRoles.map((r) => (
                   <option key={r.value} value={r.value}>
                     {r.label}
                   </option>
@@ -1119,10 +1129,10 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
                     <label className="text-[12px] font-semibold text-[#6E6E73]">Role</label>
                     <select
                       value={inviteRole}
-                      onChange={(e) => setInviteRole(e.target.value as "ceo" | "lead" | "co-lead" | "member")}
+                      onChange={(e) => setInviteRole(e.target.value)}
                       className="h-10 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#9E9EA7]"
                     >
-                      {INVITE_ROLES.map((r) => (
+                      {assignableRoles.map((r) => (
                         <option key={r.value} value={r.value}>
                           {r.label}
                         </option>

@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { EventsTable } from "@/components/dashboard/EventsTable";
+import { NoDashboardAccess } from "@/components/dashboard/NoDashboardAccess";
 import { api } from "@/lib/api";
 
 export default async function EventsDashboardPage() {
@@ -10,7 +10,7 @@ export default async function EventsDashboardPage() {
     const ctx = await api.org.getContext();
     const perms = new Set(ctx.permissions);
     if (!ctx.isOwner && !perms.has("events.view")) {
-      redirect("/dashboard");
+      return <NoDashboardAccess />;
     }
     canCreate = ctx.isOwner || perms.has("events.create");
   } catch {

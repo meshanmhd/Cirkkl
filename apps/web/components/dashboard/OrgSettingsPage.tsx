@@ -32,13 +32,10 @@ export function OrgSettingsPage({
   initialSettings,
   initialRoles,
 }: OrgSettingsPageProps) {
-  const { hasPermission, hasAnyPermission } = useDashboardPermissions();
+  const { context, hasPermission } = useDashboardPermissions();
   const canManageSettings = hasPermission("community.manage_settings");
-  const canManageMembership = hasAnyPermission([
-    "community.manage_settings",
-    "community.manage_join_requests",
-  ]);
-  const canManageRoles = hasPermission("members.manage_roles");
+  const canManageMembership = canManageSettings;
+  const canManageRoles = context.isOwner;
 
   const visibleSections = SECTIONS.filter((s) => {
     if (s.id === "general") return canManageSettings;

@@ -1,10 +1,20 @@
 import { api } from "@/lib/api";
 import { MembersTable } from "@/components/dashboard/MembersTable";
+import { NoDashboardAccess } from "@/components/dashboard/NoDashboardAccess";
 
 export const dynamic = "force-dynamic";
 
 export default async function MembersPage() {
-  const [data, invitesRes] = await Promise.all([
+  try {
+    const ctx = await api.org.getContext();
+    if (!ctx.isOwner && !ctx.permissions.includes("members.view")) {
+      return <NoDashboardAccess />;
+    }
+  } catch {
+    // Fallback if context fails
+  }
+
+  const [data, invitesRes, rolesRes] = await Promise.all([
     api.org.listMembers().catch((err) => {
       console.warn(
         "[MembersPage] Failed to load members:",
@@ -13,6 +23,7 @@ export default async function MembersPage() {
       return { items: [] };
     }),
     api.org.listMemberInvites().catch(() => ({ items: [] })),
+    api.org.listRoles().catch(() => ({ items: [] })),
   ]);
 
   const members = data.items.map((m) => ({
@@ -33,5 +44,5 @@ export default async function MembersPage() {
     bio: m.bio ?? null,
   }));
 
-  return <MembersTable members={members} initialInvites={invitesRes.items} />;
+  return <MembersTable members={members} initialInvites={invitesRes.items} orgRoles={rolesRes.items} />;
 }

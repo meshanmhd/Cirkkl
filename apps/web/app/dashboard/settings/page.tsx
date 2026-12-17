@@ -1,5 +1,6 @@
 import { api, OrgRoleItem, OrgSettings } from "@/lib/api";
 import { OrgSettingsPage } from "@/components/dashboard/OrgSettingsPage";
+import { NoDashboardAccess } from "@/components/dashboard/NoDashboardAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,15 @@ const FALLBACK_SETTINGS: OrgSettings = {
 };
 
 export default async function DashboardSettingsPage() {
+  try {
+    const ctx = await api.org.getContext();
+    if (!ctx.isOwner && !ctx.permissions.includes("community.manage_settings")) {
+      return <NoDashboardAccess />;
+    }
+  } catch {
+    // Fallback if context fails
+  }
+
   const [settingsRes, rolesRes] = await Promise.allSettled([
     api.org.getSettings(),
     api.org.listRoles(),

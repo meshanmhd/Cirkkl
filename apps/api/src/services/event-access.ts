@@ -59,7 +59,7 @@ export async function resolveEventManagementRole(
     if (caller.isOrgApproved === false) {
       throw forbidden("Organisation is pending approval or OTP verification");
     }
-    if (caller.userId === caller.orgId) {
+    if (caller.role === "organiser" || caller.userId === caller.orgId) {
       return "owner";
     }
   }
@@ -75,10 +75,11 @@ export async function resolveEventManagementRole(
     if (orgRepo?.findRoleBySlug && caller.orgId === event.organisationId) {
       const orgRole = await orgRepo.findRoleBySlug(event.organisationId, membership.role);
       const perms = orgRole?.permissions ?? [];
-      if (requiredOrgPermission && perms.includes(requiredOrgPermission)) {
-        return "manager";
-      }
-      if (perms.includes("events.edit") || perms.includes("events.manage_registrations")) {
+      if (requiredOrgPermission) {
+        if (perms.includes(requiredOrgPermission)) {
+          return "manager";
+        }
+      } else if (perms.includes("events.edit") || perms.includes("events.manage_registrations")) {
         bestRole = "manager";
       } else if (perms.includes("events.scan_attendance")) {
         bestRole = "volunteer";

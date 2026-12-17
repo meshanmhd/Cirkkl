@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { api, getErrorMessage } from "@/lib/api";
+import { useDashboardPermissions } from "@/components/dashboard/DashboardPermissionsContext";
+import { NoDashboardAccess } from "@/components/dashboard/NoDashboardAccess";
 import {
   ArrowLeft, Image as ImageIcon, Plus, X, Loader2,
   Upload, Globe, MapPin, Wifi, Car, UtensilsCrossed,
@@ -214,6 +216,9 @@ const inputCls = "w-full px-4 py-2.5 rounded-xl border border-[#E5E5EA] bg-white
 
 export default function NewEventPage() {
   const router = useRouter();
+  const { hasPermission } = useDashboardPermissions();
+  const canCreate = hasPermission("events.create");
+  const canViewMembers = hasPermission("members.view");
   const [loading, setLoading] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState("");
@@ -257,6 +262,7 @@ export default function NewEventPage() {
   const [isUnlimitedCapacity, setIsUnlimitedCapacity] = useState(true);
 
   useEffect(() => {
+    if (!canViewMembers || !canCreate) return;
     async function fetchMembers() {
       try {
         const data = await api.org.listMembers();
@@ -265,12 +271,12 @@ export default function NewEventPage() {
           name: m.name || m.email || "Member",
           avatar_url: m.avatarUrl || undefined,
         })));
-      } catch (err) {
-        console.error(err);
+      } catch {
+        // Ignore if member directory is unavailable for this role
       }
     }
     fetchMembers();
-  }, []);
+  }, [canViewMembers, canCreate]);
 
   const [banner, setBanner] = useState<ImageState>({ file: null, preview: null });
   const [poster, setPoster] = useState<ImageState>({ file: null, preview: null });
@@ -458,6 +464,10 @@ export default function NewEventPage() {
       setSavingDraft(false);
     }
   };
+
+  if (!canCreate) {
+    return <NoDashboardAccess />;
+  }
 
   return (
     <div className="flex gap-6 max-w-6xl mx-auto pb-20">

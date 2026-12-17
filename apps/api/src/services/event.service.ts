@@ -175,8 +175,14 @@ export class EventService {
     if (!caller.orgId) {
       throw forbidden("Organisation access required");
     }
-    if (caller.userId === caller.orgId) {
+    if (caller.role === "organiser" || caller.userId === caller.orgId) {
       return caller.orgId;
+    }
+    if (this.orgRepo) {
+      const org = await this.orgRepo.findById(caller.orgId);
+      if (org?.ownerId === caller.userId) {
+        return caller.orgId;
+      }
     }
     if (this.memberRepo && this.orgRepo?.findRoleBySlug) {
       const membership = await this.memberRepo.findByOrgAndUser(caller.orgId, caller.userId);
@@ -303,7 +309,6 @@ export class EventService {
   }
 
   async updateEvent(id: string, input: any, caller: CallerContext): Promise<any> {
-    await this.assertOrgPermission(caller, "events.edit");
     const { event: existing } = await assertEventManagementAccess(
       id,
       caller,
@@ -313,6 +318,7 @@ export class EventService {
       this.orgRepo,
       "events.edit"
     );
+    await this.assertOrgPermission(caller, "events.edit");
 
     const effStartDate = input.date !== undefined ? (parseDateStr(input.date) || "") : (parseDateStr(existing.startDate) || "");
     const effEndDate = input.endDate !== undefined ? (parseDateStr(input.endDate) || "") : (parseDateStr(existing.endDate) || "");
@@ -459,7 +465,6 @@ export class EventService {
   }
 
   async deleteEvent(id: string, caller: CallerContext): Promise<{ success: boolean }> {
-    await this.assertOrgPermission(caller, "events.delete");
     const { event } = await assertEventManagementAccess(
       id,
       caller,
@@ -469,13 +474,13 @@ export class EventService {
       this.orgRepo,
       "events.delete"
     );
+    await this.assertOrgPermission(caller, "events.delete");
 
     await this.eventRepo.delete(event.id);
     return { success: true };
   }
 
   async updateEventStatus(id: string, status: EventStatus, caller: CallerContext): Promise<{ success: boolean; status: EventStatus }> {
-    await this.assertOrgPermission(caller, "events.edit");
     const { event } = await assertEventManagementAccess(
       id,
       caller,
@@ -485,6 +490,7 @@ export class EventService {
       this.orgRepo,
       "events.edit"
     );
+    await this.assertOrgPermission(caller, "events.edit");
 
     const updated = await this.eventRepo.update(event.id, { status });
     return { success: true, status: updated.status };

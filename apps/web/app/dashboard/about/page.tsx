@@ -1,9 +1,19 @@
 import { api } from "@/lib/api";
 import { OrgAboutPage } from "@/components/dashboard/OrgAboutPage";
+import { NoDashboardAccess } from "@/components/dashboard/NoDashboardAccess";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardAboutPage() {
+  try {
+    const ctx = await api.org.getContext();
+    if (!ctx.isOwner && !ctx.permissions.includes("community.edit_about")) {
+      return <NoDashboardAccess />;
+    }
+  } catch {
+    // Fallback if context fails
+  }
+
   let about = {
     id: "",
     name: "Organisation",

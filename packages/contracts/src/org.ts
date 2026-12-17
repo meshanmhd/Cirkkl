@@ -319,7 +319,7 @@ export type LookupMemberCandidateOutput = z.infer<typeof LookupMemberCandidateOu
 
 export const InviteOrgMemberInputSchema = z.object({
   identifier: z.string().trim().min(1),
-  role: OrgMemberInviteRoleSchema.default("member"),
+  role: z.string().trim().min(1).max(60).default("member"),
   department: z.string().trim().max(80).nullable().optional(),
 });
 export type InviteOrgMemberInput = z.infer<typeof InviteOrgMemberInputSchema>;

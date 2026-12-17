@@ -53,7 +53,8 @@ export class OrgService {
   private async assertEventAccess(
     eventId: string,
     caller: CallerContext,
-    allowedRoles: readonly EventAccessRole[]
+    allowedRoles: readonly EventAccessRole[],
+    requiredOrgPermission?: OrgPermission
   ): Promise<{ event: Event; role: EventAccessRole }> {
     return assertEventManagementAccess(
       eventId,
@@ -61,7 +62,8 @@ export class OrgService {
       allowedRoles,
       this.eventRepo,
       this.memberRepo,
-      this.orgRepo
+      this.orgRepo,
+      requiredOrgPermission
     );
   }
 
@@ -134,7 +136,7 @@ export class OrgService {
     registrationId: string,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; status: "approved" }> {
-    await this.assertEventAccess(eventId, caller, ["owner", "manager"]);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager"], "events.manage_registrations");
 
     return this.transactionRunner.run(async (uow) => {
       const reg = await uow.registrationRepo.findById(registrationId);
@@ -191,7 +193,7 @@ export class OrgService {
     registrationId: string,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; status: "rejected" }> {
-    await this.assertEventAccess(eventId, caller, ["owner", "manager"]);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager"], "events.manage_registrations");
 
     return this.transactionRunner.run(async (uow) => {
       const reg = await uow.registrationRepo.findById(registrationId);
@@ -235,7 +237,7 @@ export class OrgService {
     registrationId: string,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; status: "cancelled" }> {
-    await this.assertEventAccess(eventId, caller, ["owner", "manager"]);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager"], "events.manage_registrations");
 
     return this.transactionRunner.run(async (uow) => {
       const reg = await uow.registrationRepo.findById(registrationId);
@@ -280,7 +282,7 @@ export class OrgService {
     attended: boolean,
     caller: CallerContext
   ): Promise<{ success: boolean; registrationId: string; attended: boolean }> {
-    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"]);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"], "events.scan_attendance");
 
     const reg = await this.registrationRepo.findById(registrationId);
     if (!reg || reg.eventId !== eventId) {
@@ -791,7 +793,7 @@ export class OrgService {
   }
 
   async scanAttendance(eventId: string, ticketCode: string, caller: CallerContext): Promise<any> {
-    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"]);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"], "events.scan_attendance");
 
     const trimmed = ticketCode.trim();
     let reg = await this.registrationRepo.findByTicketCode(trimmed);
@@ -940,7 +942,7 @@ export class OrgService {
   }
 
   async confirmAttendance(eventId: string, registrationId: string, caller: CallerContext): Promise<any> {
-    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"]);
+    await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"], "events.scan_attendance");
 
     const reg = await this.registrationRepo.findById(registrationId);
     if (!reg || reg.eventId !== eventId) {
@@ -1490,12 +1492,18 @@ export class OrgService {
     };
   }
 
-  private async assertOrgPermission(caller: CallerContext, permission: OrgPermission): Promise<string> {
+  private async assertAnyOrgPermission(caller: CallerContext, permissions: OrgPermission[]): Promise<string> {
     if (!caller.orgId) {
       throw forbidden("Organisation access required");
     }
-    if (caller.userId === caller.orgId) {
+    if (caller.role === "organiser" || caller.userId === caller.orgId) {
       return caller.orgId;
+    }
+    if (this.orgRepo) {
+      const org = await this.orgRepo.findById(caller.orgId);
+      if (org?.ownerId === caller.userId) {
+        return caller.orgId;
+      }
     }
     const membership = await this.memberRepo.findByOrgAndUser(caller.orgId, caller.userId);
     if (!membership) {
@@ -1503,11 +1511,31 @@ export class OrgService {
     }
     if (this.orgRepo?.findRoleBySlug) {
       const role = await this.orgRepo.findRoleBySlug(caller.orgId, membership.role);
-      if (role && !role.permissions.includes(permission)) {
-        throw forbidden(`Missing required permission: ${permission}`);
+      if (role && !permissions.some((p) => role.permissions.includes(p))) {
+        throw forbidden(`Missing required permission: ${permissions.join(" or ")}`);
       }
     }
     return caller.orgId;
+  }
+
+  private async assertOrgOwner(caller: CallerContext): Promise<string> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (caller.role === "organiser" || caller.userId === caller.orgId) {
+      return caller.orgId;
+    }
+    if (this.orgRepo) {
+      const org = await this.orgRepo.findById(caller.orgId);
+      if (org?.ownerId === caller.userId) {
+        return caller.orgId;
+      }
+    }
+    throw forbidden("Only the community admin can manage roles");
+  }
+
+  private async assertOrgPermission(caller: CallerContext, permission: OrgPermission): Promise<string> {
+    return this.assertAnyOrgPermission(caller, [permission]);
   }
 
   private async logOrgActivity(
@@ -1821,7 +1849,7 @@ export class OrgService {
   }
 
   async listOrgRoles(caller: CallerContext): Promise<{ items: any[] }> {
-    await this.assertOrgPermission(caller, "members.view");
+    await this.assertAnyOrgPermission(caller, ["members.view", "members.manage_roles", "community.manage_settings"]);
     if (!this.orgRepo?.listRoles) {
       return { items: [] };
     }
@@ -1869,7 +1897,7 @@ export class OrgService {
     input: { name: string; description?: string | null; color?: string; permissions: string[] },
     caller: CallerContext
   ): Promise<{ role: any }> {
-    await this.assertOrgPermission(caller, "members.manage_roles");
+    await this.assertOrgOwner(caller);
     if (!this.orgRepo?.createRole || !this.orgRepo?.listRoles) {
       throw notFound("Roles repository unavailable");
     }
@@ -1913,7 +1941,7 @@ export class OrgService {
     input: { name?: string; description?: string | null; color?: string; permissions?: string[] },
     caller: CallerContext
   ): Promise<{ role: any }> {
-    await this.assertOrgPermission(caller, "members.manage_roles");
+    await this.assertOrgOwner(caller);
     if (!this.orgRepo?.findRoleById || !this.orgRepo?.updateRole || !this.orgRepo?.listRoles) {
       throw notFound("Roles repository unavailable");
     }
@@ -1982,7 +2010,7 @@ export class OrgService {
   }
 
   async deleteOrgRole(roleId: string, caller: CallerContext): Promise<{ success: boolean }> {
-    await this.assertOrgPermission(caller, "members.manage_roles");
+    await this.assertOrgOwner(caller);
     if (!this.orgRepo?.findRoleById || !this.orgRepo?.deleteRole) {
       throw notFound("Roles repository unavailable");
     }

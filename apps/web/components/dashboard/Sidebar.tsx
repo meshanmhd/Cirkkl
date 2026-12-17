@@ -22,11 +22,7 @@ export function Sidebar() {
   const { context, hasAnyPermission } = useDashboardPermissions();
 
   const visibleNavItems = navItems.filter((item) => hasAnyPermission(item.permissions));
-  const canViewSettings = hasAnyPermission([
-    "community.manage_settings",
-    "community.manage_join_requests",
-    "members.manage_roles",
-  ]);
+  const canViewSettings = context.isOwner || hasAnyPermission(["community.manage_settings"]);
 
   return (
     <aside className="fixed inset-y-0 left-0 z-50 w-60 hidden md:flex flex-col bg-white border-r border-[#E5E5EA]">

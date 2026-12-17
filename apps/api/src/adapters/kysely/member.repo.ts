@@ -60,8 +60,9 @@ export class KyselyMemberRepo implements MemberRepo {
       .where("org_id", "=", orgId);
 
     if (filters?.role) {
-      query = query.where("role", "=", filters.role);
-      countQuery = countQuery.where("role", "=", filters.role);
+      const normalizedRole = filters.role.toLowerCase();
+      query = query.where(sql`lower(role::text)`, "=", normalizedRole);
+      countQuery = countQuery.where(sql`lower(role::text)`, "=", normalizedRole);
     }
     if (filters?.department) {
       query = query.where("department", "=", filters.department);

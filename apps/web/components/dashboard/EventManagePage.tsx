@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, getErrorMessage } from "@/lib/api";
+import { api, getErrorMessage, type OrgPermission } from "@/lib/api";
 import {
   ArrowLeft, LayoutDashboard, Users, CheckSquare, Shield,
   Calendar, MapPin, Globe, Tag, Eye, EyeOff,
@@ -80,19 +80,27 @@ interface Props {
   eventId: string;
   siteUrl?: string;
   userRole?: "owner" | "manager" | "volunteer" | "viewer";
+  orgPermissions?: OrgPermission[];
+  isOrgOwner?: boolean;
   standalone?: boolean;
   orgAdmin?: { id: string; name: string; email?: string | null; role: "admin" };
   teams?: any[];
   teamMembers?: any[];
 }
-export function EventManagePage({ event: initialEvent, registrations: initialRegs, profiles, orgMembers, eventRoles: initialRoles, eventId, siteUrl = "https://cirkkl.com", userRole = "owner", standalone = false, orgAdmin, teams: initialTeams = [], teamMembers = [] }: Props) {
+export function EventManagePage({ event: initialEvent, registrations: initialRegs, profiles, orgMembers, eventRoles: initialRoles, eventId, siteUrl = "https://cirkkl.com", userRole = "owner", orgPermissions, isOrgOwner, standalone = false, orgAdmin, teams: initialTeams = [], teamMembers = [] }: Props) {
   const router = useRouter();
-  const canEdit = userRole === "owner";
+  const permSet = orgPermissions ? new Set<OrgPermission>(orgPermissions) : null;
+  const canEdit = permSet ? (Boolean(isOrgOwner) || permSet.has("events.edit")) : userRole === "owner";
+  const canDelete = permSet ? (Boolean(isOrgOwner) || permSet.has("events.delete")) : userRole === "owner";
   const canViewRegistrations = true;
-  const canEditRegistrations = userRole === "owner" || userRole === "manager";
+  const canEditRegistrations = permSet
+    ? (Boolean(isOrgOwner) || permSet.has("events.manage_registrations"))
+    : (userRole === "owner" || userRole === "manager");
   const canViewAttendance = true;
-  const canMarkAttendance = userRole === "owner" || userRole === "manager" || userRole === "volunteer";
-  const canManageRoles = userRole === "owner";
+  const canMarkAttendance = permSet
+    ? (Boolean(isOrgOwner) || permSet.has("events.scan_attendance"))
+    : (userRole === "owner" || userRole === "manager" || userRole === "volunteer");
+  const canManageRoles = Boolean(isOrgOwner) || userRole === "owner";
   const basePath = standalone ? "/manage-events" : "/dashboard/events";
   const visibleSections = useMemo(
     () =>
@@ -508,10 +516,12 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                   <Edit size={13} />
                   Edit
                 </Link>
-                <button onClick={() => setDeleteConfirm(true)} className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#9E9EA7] hover:text-red-500 hover:bg-red-50 transition-all">
-                  <Trash2 size={15} />
-                </button>
               </>
+            )}
+            {canDelete && (
+              <button onClick={() => setDeleteConfirm(true)} className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#9E9EA7] hover:text-red-500 hover:bg-red-50 transition-all">
+                <Trash2 size={15} />
+              </button>
             )}
           </div>
         </div>

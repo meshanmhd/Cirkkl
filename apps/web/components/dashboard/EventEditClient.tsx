@@ -278,8 +278,8 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
           name: m.name || m.email || "Member",
           avatar_url: m.avatarUrl || undefined,
         })));
-      } catch (err) {
-        console.error(err);
+      } catch {
+        // Ignore if event roles cannot be loaded for non-owner editors
       }
     }
     fetchMembers();
