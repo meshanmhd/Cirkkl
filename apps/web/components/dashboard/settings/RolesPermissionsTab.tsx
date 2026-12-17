@@ -18,6 +18,7 @@ import {
   OrgSettings,
   UpdateOrgSettingsInput,
 } from "@/lib/api";
+import { useDashboardPermissions } from "../DashboardPermissionsContext";
 
 const ROLE_COLORS = [
   "#111111",
@@ -58,6 +59,7 @@ const PERMISSION_GROUPS: Array<{
     items: [
       { key: "announcements.view", label: "View announcements", description: "Read community announcements" },
       { key: "announcements.create", label: "Create announcements", description: "Publish new announcements" },
+      { key: "announcements.edit", label: "Edit announcements", description: "Modify existing announcements and pin status" },
       { key: "announcements.delete", label: "Delete announcements", description: "Remove published announcements" },
     ],
   },
@@ -66,7 +68,7 @@ const PERMISSION_GROUPS: Array<{
     items: [
       { key: "members.view", label: "View members", description: "Browse community member directory" },
       { key: "members.invite", label: "Invite members", description: "Send membership invitations" },
-      { key: "members.manage_roles", label: "Manage member roles", description: "Create roles and assign member roles" },
+      { key: "members.manage_roles", label: "Manage member roles", description: "Assign and change member roles on the Members page" },
       { key: "members.remove", label: "Remove members", description: "Remove members from the community" },
     ],
   },
@@ -79,6 +81,20 @@ const PERMISSION_GROUPS: Array<{
     ],
   },
 ];
+
+const PERMISSION_PREREQUISITES: Partial<Record<OrgPermission, OrgPermission>> = {
+  "events.create": "events.view",
+  "events.edit": "events.view",
+  "events.delete": "events.view",
+  "events.manage_registrations": "events.view",
+  "events.scan_attendance": "events.view",
+  "announcements.create": "announcements.view",
+  "announcements.edit": "announcements.view",
+  "announcements.delete": "announcements.view",
+  "members.invite": "members.view",
+  "members.manage_roles": "members.view",
+  "members.remove": "members.view",
+};
 
 interface RolesPermissionsSectionProps {
   settings: OrgSettings;
@@ -102,6 +118,8 @@ export function RolesPermissionsSection({
   onSaved,
   onError,
 }: RolesPermissionsSectionProps) {
+  const { hasPermission } = useDashboardPermissions();
+  const canManageSettings = hasPermission("community.manage_settings");
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<OrgRoleItem | null>(null);
   const [roleName, setRoleName] = useState("");
@@ -133,9 +151,17 @@ export function RolesPermissionsSection({
 
   function togglePermission(key: OrgPermission) {
     if (editingRole?.slug === "owner") return;
-    setRolePermissions((prev) =>
-      prev.includes(key) ? prev.filter((p) => p !== key) : [...prev, key]
-    );
+    setRolePermissions((prev) => {
+      const prereq = PERMISSION_PREREQUISITES[key];
+      if (!prev.includes(key)) {
+        if (prereq && !prev.includes(prereq)) {
+          return prev;
+        }
+        return [...prev, key];
+      }
+      // Unchecking a prerequisite also unchecks all permissions that depend on it
+      return prev.filter((p) => p !== key && PERMISSION_PREREQUISITES[p] !== key);
+    });
   }
 
   function toggleCategoryPermissions(keys: OrgPermission[]) {
@@ -218,39 +244,41 @@ export function RolesPermissionsSection({
       </div>
 
       <div className="divide-y divide-[#F0F0F3]">
-        {/* Default Member Role */}
-        <div className="px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <p className="text-[14px] font-semibold text-[#111111]">
-                Default Member Role
+        {/* Default Member Role (requires community.manage_settings) */}
+        {canManageSettings && (
+          <div className="px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="text-[14px] font-semibold text-[#111111]">
+                  Default Member Role
+                </p>
+                {savingKeys.defaultRole && (
+                  <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#6E6E73]">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Saving
+                  </span>
+                )}
+              </div>
+              <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
+                Role assigned automatically to new members.
               </p>
-              {savingKeys.defaultRole && (
-                <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#6E6E73]">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  Saving
-                </span>
-              )}
             </div>
-            <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
-              Role assigned automatically to new members.
-            </p>
+            <select
+              disabled={Boolean(savingKeys.defaultRole)}
+              value={settings.defaultRole || "member"}
+              onChange={(e) =>
+                onPatchSettings({ defaultRole: e.target.value }, "defaultRole")
+              }
+              className="w-full sm:w-52 h-9 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] disabled:opacity-60 focus:outline-none focus:border-[#111111]"
+            >
+              {assignableDefaultRoles.map((r) => (
+                <option key={r.id} value={r.slug}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
           </div>
-          <select
-            disabled={Boolean(savingKeys.defaultRole)}
-            value={settings.defaultRole || "member"}
-            onChange={(e) =>
-              onPatchSettings({ defaultRole: e.target.value }, "defaultRole")
-            }
-            className="w-full sm:w-52 h-9 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] disabled:opacity-60 focus:outline-none focus:border-[#111111]"
-          >
-            {assignableDefaultRoles.map((r) => (
-              <option key={r.id} value={r.slug}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        )}
 
         {/* Clean Role Rows: vertically centered color dot, title + description, three-dot menu */}
         {roles.map((role) => (
@@ -269,7 +297,8 @@ export function RolesPermissionsSection({
                     {role.name}
                   </span>
                   <span className="text-[12px] text-[#9E9EA7]">
-                    · {role.permissions.length} permissions
+                    · {role.permissions.length} permissions · {role.memberCount}{" "}
+                    {role.memberCount === 1 ? "member" : "members"}
                   </span>
                 </div>
                 {role.description && (
@@ -301,8 +330,11 @@ export function RolesPermissionsSection({
                   <>
                     <DropdownMenuSeparator className="my-1 bg-[#F0F0F3]" />
                     <DropdownMenuItem
-                      onClick={() => setRoleToDelete(role)}
-                      className="px-3 py-2 rounded-lg text-[13px] font-medium text-red-600 cursor-pointer focus:bg-red-50 focus:text-red-700"
+                      disabled={role.memberCount > 0}
+                      onClick={() => {
+                        if (role.memberCount === 0) setRoleToDelete(role);
+                      }}
+                      className="px-3 py-2 rounded-lg text-[13px] font-medium text-red-600 cursor-pointer focus:bg-red-50 focus:text-red-700 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Delete
                     </DropdownMenuItem>
@@ -435,17 +467,24 @@ export function RolesPermissionsSection({
                         <div className="divide-y divide-[#F0F0F3]">
                           {group.items.map((perm) => {
                             const checked = rolePermissions.includes(perm.key);
+                            const prereq = PERMISSION_PREREQUISITES[perm.key];
+                            const prereqMissing = Boolean(prereq && !rolePermissions.includes(prereq));
+                            const isDisabled = editingRole?.slug === "owner" || prereqMissing;
                             return (
                               <label
                                 key={perm.key}
-                                className="px-3.5 py-2.5 flex items-start gap-3 cursor-pointer hover:bg-[#FAFAFB]"
+                                className={`px-3.5 py-2.5 flex items-start gap-3 ${
+                                  isDisabled
+                                    ? "opacity-50 cursor-not-allowed"
+                                    : "cursor-pointer hover:bg-[#FAFAFB]"
+                                }`}
                               >
                                 <input
                                   type="checkbox"
-                                  disabled={editingRole?.slug === "owner"}
+                                  disabled={isDisabled}
                                   checked={checked}
                                   onChange={() => togglePermission(perm.key)}
-                                  className="mt-0.5 h-4 w-4 accent-[#111111] rounded cursor-pointer disabled:opacity-60"
+                                  className="mt-0.5 h-4 w-4 accent-[#111111] rounded cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                                 />
                                 <div className="min-w-0">
                                   <p className="text-[13px] font-medium text-[#111111]">

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { api, getErrorMessage, OrgSettings } from "@/lib/api";
+import { useDashboardPermissions } from "../DashboardPermissionsContext";
 
 interface DangerZoneSectionProps {
   settings: OrgSettings;
@@ -19,6 +20,8 @@ export function DangerZoneSection({
   onSaved,
   onError,
 }: DangerZoneSectionProps) {
+  const { context } = useDashboardPermissions();
+  const isOwner = context.isOwner;
   const router = useRouter();
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -164,27 +167,29 @@ export function DangerZoneSection({
           </button>
         </div>
 
-        {/* Delete Community: light red background, red title */}
-        <div className="px-6 py-5 bg-red-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-red-700">
+        {/* Delete Community: light red background, red title (owner only) */}
+        {isOwner && (
+          <div className="px-6 py-5 bg-red-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[14px] font-semibold text-red-700">
+                Delete Community
+              </p>
+              <p className="text-[12.5px] text-red-600 mt-0.5">
+                Permanently delete this community and all its data.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmText("");
+                setDeleteModalOpen(true);
+              }}
+              className="shrink-0 px-4 py-2 rounded-[10px] bg-red-600 text-white text-[13px] font-medium hover:bg-red-700 transition-colors"
+            >
               Delete Community
-            </p>
-            <p className="text-[12.5px] text-red-600 mt-0.5">
-              Permanently delete this community and all its data.
-            </p>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmText("");
-              setDeleteModalOpen(true);
-            }}
-            className="shrink-0 px-4 py-2 rounded-[10px] bg-red-600 text-white text-[13px] font-medium hover:bg-red-700 transition-colors"
-          >
-            Delete Community
-          </button>
-        </div>
+        )}
       </div>
 
       {/* Archive / Unarchive Modal */}

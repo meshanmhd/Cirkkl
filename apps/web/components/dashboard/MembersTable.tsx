@@ -2,7 +2,8 @@
 
 import { useState, useMemo } from "react";
 import { updateMemberRole } from "@/app/actions/members";
-import { api, getErrorMessage, MemberInviteCandidate, OrgMemberInviteItem } from "@/lib/api";
+import { api, getErrorMessage, MemberInviteCandidate, OrgMemberInviteItem, OrgRoleItem } from "@/lib/api";
+import { useDashboardPermissions } from "./DashboardPermissionsContext";
 import { Search, MoreHorizontal, UserCheck, Users, Loader2, Check, Mail, X, RefreshCw } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -55,6 +56,7 @@ function formatDate(dateStr: string | null) {
 interface MembersTableProps {
   members: MemberRow[];
   initialInvites?: OrgMemberInviteItem[];
+  orgRoles?: OrgRoleItem[];
 }
 
 const DEPARTMENTS = [
@@ -71,15 +73,28 @@ const DEPARTMENTS = [
   "BME",
 ];
 
-const ROLES = ["All Roles", "CEO", "Lead", "Co-Lead", "Member"];
-const INVITE_ROLES = [
+const DEFAULT_INVITE_ROLES = [
   { value: "member", label: "Member" },
   { value: "co-lead", label: "Co-Lead" },
   { value: "lead", label: "Lead" },
   { value: "ceo", label: "CEO" },
-] as const;
+];
 
-export function MembersTable({ members: initialMembers, initialInvites = [] }: MembersTableProps) {
+export function MembersTable({ members: initialMembers, initialInvites = [], orgRoles = [] }: MembersTableProps) {
+  const { hasPermission } = useDashboardPermissions();
+  const canInvite = hasPermission("members.invite");
+  const canManageRoles = hasPermission("members.manage_roles");
+  const canRemove = hasPermission("members.remove");
+  const assignableRoles = useMemo(() => {
+    const custom = orgRoles
+      .filter((r) => r.slug.toLowerCase() !== "owner")
+      .map((r) => ({ value: r.slug.toLowerCase(), label: r.name }));
+    return custom.length > 0 ? custom : DEFAULT_INVITE_ROLES;
+  }, [orgRoles]);
+  const ROLES = useMemo(
+    () => ["All Roles", ...assignableRoles.map((r) => r.label)],
+    [assignableRoles]
+  );
   const [members, setMembers] = useState<MemberRow[]>(initialMembers);
   const [invites, setInvites] = useState<OrgMemberInviteItem[]>(initialInvites);
   const [search, setSearch] = useState("");
@@ -97,7 +112,7 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState("");
   const [candidate, setCandidate] = useState<MemberInviteCandidate | null>(null);
-  const [inviteRole, setInviteRole] = useState<"ceo" | "lead" | "co-lead" | "member">("member");
+  const [inviteRole, setInviteRole] = useState<string>("member");
   const [inviting, setInviting] = useState(false);
   const [inviteSuccess, setInviteSuccess] = useState("");
 
@@ -338,31 +353,33 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
         ) : (
           <div />
         )}
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setPendingModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] border border-[#E5E5EA] bg-white text-[14px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all"
-          >
-            <span>Pending Invites</span>
-            <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-[#F5F5F7] text-[12px] font-semibold text-[#6E6E73] inline-flex items-center justify-center tabular-nums">
-              {pendingInvitesCount}
-            </span>
-          </button>
+        {canInvite && (
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPendingModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] border border-[#E5E5EA] bg-white text-[14px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all"
+            >
+              <span>Pending Invites</span>
+              <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-[#F5F5F7] text-[12px] font-semibold text-[#6E6E73] inline-flex items-center justify-center tabular-nums">
+                {pendingInvitesCount}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              resetInviteModal();
-              setInviteOpen(true);
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-[14px] font-semibold text-[#111111] transition-all duration-200 hover:opacity-90 active:scale-[0.98]"
-            style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
-          >
-            <Users style={{ width: "16px", height: "16px" }} strokeWidth={2.5} />
-            Invite Member
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                resetInviteModal();
+                setInviteOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-[14px] font-semibold text-[#111111] transition-all duration-200 hover:opacity-90 active:scale-[0.98]"
+              style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+            >
+              <Users style={{ width: "16px", height: "16px" }} strokeWidth={2.5} />
+              Invite Member
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="bg-white rounded-[16px] border border-[#E5E5EA] overflow-hidden">
@@ -542,26 +559,32 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
                           >
                             View Profile
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setSaveError(null);
-                              setEditingRole((member.role || "member").toLowerCase());
-                              setRoleModalMember(member);
-                            }}
-                            className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]"
-                          >
-                            Change Role
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setRemoveError(null);
-                              setMemberToRemove(member);
-                            }}
-                            className="cursor-pointer rounded-lg px-2 py-2 text-sm text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-600"
-                          >
-                            Remove Member
-                          </DropdownMenuItem>
+                          {canManageRoles && (
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setSaveError(null);
+                                setEditingRole((member.role || "member").toLowerCase());
+                                setRoleModalMember(member);
+                              }}
+                              className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]"
+                            >
+                              Change Role
+                            </DropdownMenuItem>
+                          )}
+                          {canRemove && (
+                            <>
+                              <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setRemoveError(null);
+                                  setMemberToRemove(member);
+                                }}
+                                className="cursor-pointer rounded-lg px-2 py-2 text-sm text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-600"
+                              >
+                                Remove Member
+                              </DropdownMenuItem>
+                            </>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </td>
@@ -818,7 +841,7 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
                 onChange={(e) => setEditingRole(e.target.value)}
                 className="h-10 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#9E9EA7]"
               >
-                {INVITE_ROLES.map((r) => (
+                {assignableRoles.map((r) => (
                   <option key={r.value} value={r.value}>
                     {r.label}
                   </option>
@@ -1106,10 +1129,10 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
                     <label className="text-[12px] font-semibold text-[#6E6E73]">Role</label>
                     <select
                       value={inviteRole}
-                      onChange={(e) => setInviteRole(e.target.value as "ceo" | "lead" | "co-lead" | "member")}
+                      onChange={(e) => setInviteRole(e.target.value)}
                       className="h-10 px-3 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#9E9EA7]"
                     >
-                      {INVITE_ROLES.map((r) => (
+                      {assignableRoles.map((r) => (
                         <option key={r.value} value={r.value}>
                           {r.label}
                         </option>

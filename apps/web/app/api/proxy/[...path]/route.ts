@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "@/lib/auth/cookies";
+import { ACCESS_TOKEN_COOKIE, MANAGING_ORG_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "@/lib/auth/cookies";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
@@ -176,6 +176,11 @@ async function handleProxy(req: NextRequest, { params }: { params: Promise<{ pat
 
   if (accessToken) {
     forwardHeaders.set("Authorization", `Bearer ${accessToken}`);
+  }
+
+  const managingOrgId = req.cookies.get(MANAGING_ORG_COOKIE)?.value?.trim();
+  if (managingOrgId && !forwardHeaders.has("x-org-id")) {
+    forwardHeaders.set("x-org-id", managingOrgId);
   }
 
   let body: BodyInit | null | undefined = undefined;

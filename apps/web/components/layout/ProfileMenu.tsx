@@ -17,7 +17,7 @@ import { useAuth } from "@/lib/auth/context";
 import { signOutAction } from "@/app/actions/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Ticket, ChevronLeft, Bell, ExternalLink } from "lucide-react";
+import { ChevronRight, ChevronLeft, Bell } from "lucide-react";
 import { getUserTickets } from "@/app/actions/registration";
 import { api, ManagedEventItem, NotificationItem } from "@/lib/api";
 
@@ -32,6 +32,17 @@ interface EventRegistration {
   end_time?: string | null;
   date_str?: string | null;
   created_at?: string | null;
+}
+
+function formatEventShortDate(rawDate?: string | null): string | null {
+  if (!rawDate) return null;
+  const d = new Date(rawDate.includes("T") ? rawDate : `${rawDate}T00:00:00`);
+  if (isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 function getEventEndTime(ticket: EventRegistration): number | null {
@@ -461,7 +472,10 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
               </AvatarFallback>
             </Avatar>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-72 rounded-xl border-[#E5E5EA] shadow-xl p-2 bg-white transition-all duration-200">
+          <DropdownMenuContent
+            align="end"
+            className={`${manageEventsView || eventsView ? "w-96" : "w-72"} rounded-xl border-[#E5E5EA] shadow-xl p-2 bg-white transition-all duration-200`}
+          >
             {!eventsView && !manageEventsView ? (
               <>
                 <DropdownMenuGroup>
@@ -550,7 +564,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                           e.stopPropagation();
                           setManageEventsView(false);
                         }}
-                        className="w-6 h-6 rounded-md flex items-center justify-center bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E5E5EA] transition-colors shrink-0 cursor-pointer"
+                        className="w-6 h-6 rounded-md flex items-center justify-center bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E5E5EA] hover:text-[#111111] transition-colors shrink-0 cursor-pointer"
                       >
                         <ChevronLeft size={14} />
                       </button>
@@ -558,29 +572,39 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                     </div>
                   </DropdownMenuLabel>
                 </DropdownMenuGroup>
-                <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
+                <DropdownMenuSeparator className="bg-[#E5E5EA] my-1.5" />
                 {managedEvents.length === 0 ? (
-                  <p className="px-2 py-3 text-xs text-[#6E6E73] text-center">No events assigned</p>
+                  <p className="px-3 py-5 text-xs text-[#6E6E73] text-center">No events assigned</p>
                 ) : (
-                  <div className="max-h-64 overflow-y-auto flex flex-col gap-1 py-0.5">
-                    {managedEvents.map((ev) => (
-                      <DropdownMenuItem
-                        key={ev.id}
-                        className="cursor-pointer rounded-lg px-2.5 py-2.5 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex items-center justify-between gap-3"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          window.open(`/manage-events/${ev.id}`, "_blank", "noopener,noreferrer");
-                        }}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[13px] font-semibold text-[#111111] truncate leading-snug">{ev.title}</p>
-                          <p className="text-[11px] text-[#6E6E73] truncate mt-0.5">
-                            {ev.organisationName} · <span className="capitalize font-medium text-[#111111]/70">{ev.role}</span>
+                  <div className="max-h-72 overflow-y-auto flex flex-col gap-1 py-0.5">
+                    {managedEvents.map((ev) => {
+                      const formattedDate = formatEventShortDate(ev.startDate || ev.date);
+
+                      return (
+                        <DropdownMenuItem
+                          key={ev.id}
+                          className="cursor-pointer rounded-lg px-3 py-2.5 hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex flex-col items-stretch gap-1 transition-colors"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setManageEventsView(false);
+                            window.open(`/manage-events/${ev.id}`, "_blank", "noopener,noreferrer");
+                          }}
+                        >
+                          <p className="text-[13px] font-semibold text-[#111111] truncate leading-snug">
+                            {ev.title}
                           </p>
-                        </div>
-                        <ExternalLink size={12} className="text-[#9E9EA7] shrink-0" />
-                      </DropdownMenuItem>
-                    ))}
+                          <div className="flex items-center gap-1.5 text-[12px] text-[#6E6E73]">
+                            <span className="capitalize font-medium">{ev.role}</span>
+                            {formattedDate && (
+                              <>
+                                <span className="text-[#D1D1D6]">|</span>
+                                <span className="text-[#9E9EA7]">{formattedDate}</span>
+                              </>
+                            )}
+                          </div>
+                        </DropdownMenuItem>
+                      );
+                    })}
                   </div>
                 )}
               </>
@@ -603,22 +627,43 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                     </div>
                   </DropdownMenuLabel>
                 </DropdownMenuGroup>
-                <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
+                <DropdownMenuSeparator className="bg-[#E5E5EA] my-1.5" />
                 {activeTickets.length === 0 ? (
-                  <p className="px-2 py-3 text-xs text-[#6E6E73] text-center">No tickets found</p>
+                  <p className="px-3 py-5 text-xs text-[#6E6E73] text-center">No tickets found</p>
                 ) : (
-                  activeTickets.map((reg) => (
-                    <DropdownMenuItem
-                      key={reg.event_id}
-                      className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex items-center gap-2"
-                      onClick={() => {
-                        setSelectedTicket(reg);
-                      }}
-                    >
-                      <Ticket size={14} className="text-[#6E6E73] shrink-0" />
-                      <span className="truncate">{reg.event_title}</span>
-                    </DropdownMenuItem>
-                  ))
+                  <div className="max-h-72 overflow-y-auto flex flex-col gap-1 py-0.5">
+                    {activeTickets.map((reg) => {
+                      const formattedDate = formatEventShortDate(reg.start_date || reg.date_str || reg.end_date);
+                      return (
+                        <DropdownMenuItem
+                          key={reg.event_id}
+                          className="cursor-pointer rounded-lg px-3 py-2.5 hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex flex-col items-stretch gap-1 transition-colors"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setEventsView(false);
+                            setSelectedTicket(reg);
+                          }}
+                        >
+                          <p className="text-[13px] font-semibold text-[#111111] truncate leading-snug">
+                            {reg.event_title}
+                          </p>
+                          {(reg.ticket_code || formattedDate) && (
+                            <div className="flex items-center gap-1.5 text-[12px] text-[#6E6E73]">
+                              {reg.ticket_code && (
+                                <span className="font-medium uppercase">{reg.ticket_code}</span>
+                              )}
+                              {reg.ticket_code && formattedDate && (
+                                <span className="text-[#D1D1D6]">|</span>
+                              )}
+                              {formattedDate && (
+                                <span className="text-[#9E9EA7]">{formattedDate}</span>
+                              )}
+                            </div>
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </div>
                 )}
               </>
             )}

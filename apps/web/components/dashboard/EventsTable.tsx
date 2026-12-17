@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api, getErrorMessage } from "@/lib/api";
+import { useDashboardPermissions } from "./DashboardPermissionsContext";
 
 type EventRow = {
   id: string;
@@ -74,6 +75,9 @@ export function EventsTable({ events: initialEvents }: EventsTableProps) {
   const [activeStatus, setActiveStatus] = useState("All");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const router = useRouter();
+  const { hasPermission } = useDashboardPermissions();
+  const canEdit = hasPermission("events.edit");
+  const canDelete = hasPermission("events.delete");
 
   const filtered = useMemo(() => {
     return events.filter((e) => {
@@ -190,17 +194,23 @@ export function EventsTable({ events: initialEvents }: EventsTableProps) {
                           <DropdownMenuItem onClick={() => router.push(`/dashboard/events/${event.id}`)} className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]">
                             View Event
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => router.push(`/dashboard/events/${event.id}/edit`)} className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]">
-                            Edit Event
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
-                          <DropdownMenuItem
-                            onClick={() => handleDelete(event.id)}
-                            disabled={deletingId === event.id}
-                            className="cursor-pointer rounded-lg px-2 py-2 text-sm text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-600 disabled:opacity-50"
-                          >
-                            {deletingId === event.id ? "Deleting..." : "Delete Event"}
-                          </DropdownMenuItem>
+                          {canEdit && (
+                            <DropdownMenuItem onClick={() => router.push(`/dashboard/events/${event.id}/edit`)} className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]">
+                              Edit Event
+                            </DropdownMenuItem>
+                          )}
+                          {canDelete && (
+                            <>
+                              <DropdownMenuSeparator className="bg-[#E5E5EA] my-1" />
+                              <DropdownMenuItem
+                                onClick={() => handleDelete(event.id)}
+                                disabled={deletingId === event.id}
+                                className="cursor-pointer rounded-lg px-2 py-2 text-sm text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-600 disabled:opacity-50"
+                              >
+                                {deletingId === event.id ? "Deleting..." : "Delete Event"}
+                              </DropdownMenuItem>
+                            </>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </td>

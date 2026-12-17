@@ -125,7 +125,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     });
   }
 
-  const authService = new AuthService(authProvider, orgRepo, profileRepo);
+  const authService = new AuthService(authProvider, orgRepo, profileRepo, memberRepo);
   const eventService = new EventService(eventRepo, ticketRepo, transactionRunner, memberRepo, orgRepo, storageProvider);
   const registrationService = new RegistrationService(
     registrationRepo,

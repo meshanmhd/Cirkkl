@@ -39,6 +39,11 @@ import type {
 } from "@cirkkl/contracts";
 import type { Event } from "@/data/events";
 import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -122,6 +127,7 @@ export default function OrganisationPublicClient({
   const { user } = useAuth();
   const [community, setCommunity] = useState<CommunityDetail>(initialCommunity);
   const [joining, setJoining] = useState(false);
+  const [confirmUnjoinOpen, setConfirmUnjoinOpen] = useState(false);
   const [joinError, setJoinError] = useState("");
   const [copied, setCopied] = useState(false);
   const [showStatsTip, setShowStatsTip] = useState(false);
@@ -138,6 +144,12 @@ export default function OrganisationPublicClient({
   }
 
   const isOwner = community.membershipRole === "owner";
+  const isManaging = Boolean(
+    community.isMember &&
+      !isOwner &&
+      community.membershipRole &&
+      community.membershipRole.toLowerCase() !== "member"
+  );
 
   async function handleJoinToggle() {
     if (!user) {
@@ -146,37 +158,54 @@ export default function OrganisationPublicClient({
     }
     if (isOwner || joining) return;
 
+    if (community.isMember) {
+      setConfirmUnjoinOpen(true);
+      return;
+    }
+
     setJoining(true);
     setJoinError("");
     try {
-      if (community.isMember) {
-        await api.communities.leave(community.id);
+      const res = await api.communities.join(community.id);
+      if (res.joined) {
         setCommunity((prev) => ({
           ...prev,
-          isMember: false,
-          membershipRole: null,
-          memberCount: Math.max(0, prev.memberCount - 1),
+          isMember: true,
+          membershipRole: res.role ?? "member",
+          joinRequestStatus: res.requestStatus ?? prev.joinRequestStatus,
+          memberCount: prev.memberCount + 1,
         }));
-      } else {
-        const res = await api.communities.join(community.id);
-        if (res.joined) {
-          setCommunity((prev) => ({
-            ...prev,
-            isMember: true,
-            membershipRole: res.role ?? "member",
-            joinRequestStatus: res.requestStatus ?? prev.joinRequestStatus,
-            memberCount: prev.memberCount + 1,
-          }));
-          router.refresh();
-        } else if (res.requestStatus === "pending") {
-          setCommunity((prev) => ({
-            ...prev,
-            joinRequestStatus: "pending",
-          }));
-        }
+        router.refresh();
+      } else if (res.requestStatus === "pending") {
+        setCommunity((prev) => ({
+          ...prev,
+          joinRequestStatus: "pending",
+        }));
       }
     } catch (err) {
       setJoinError(getErrorMessage(err, "Unable to update membership."));
+    } finally {
+      setJoining(false);
+    }
+  }
+
+  async function handleConfirmUnjoin() {
+    if (isOwner || joining) return;
+    setJoining(true);
+    setJoinError("");
+    try {
+      await api.communities.leave(community.id);
+      setCommunity((prev) => ({
+        ...prev,
+        isMember: false,
+        membershipRole: null,
+        memberCount: Math.max(0, prev.memberCount - 1),
+      }));
+      setConfirmUnjoinOpen(false);
+      router.refresh();
+    } catch (err) {
+      setJoinError(getErrorMessage(err, "Unable to update membership."));
+      setConfirmUnjoinOpen(false);
     } finally {
       setJoining(false);
     }
@@ -319,7 +348,9 @@ export default function OrganisationPublicClient({
       >
         {joining && <Loader2 size={15} className="animate-spin" />}
         {community.isMember
-          ? "Joined"
+          ? isManaging
+            ? "Joined & Managing"
+            : "Joined"
           : isPendingRequest
           ? "Request Pending"
           : isJoinBlocked
@@ -901,6 +932,62 @@ export default function OrganisationPublicClient({
           )}
         </div>
       </div>
+
+      <Dialog
+        open={confirmUnjoinOpen}
+        onOpenChange={(open) => !joining && setConfirmUnjoinOpen(open)}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="sm:max-w-[420px] p-6 rounded-[18px]"
+        >
+          <DialogTitle className="text-[16px] font-bold text-[#111111]">
+            Leave {community.name}?
+          </DialogTitle>
+          <p className="text-[13px] text-[#6E6E73] mt-2 leading-relaxed">
+            {isManaging ? (
+              <>
+                Are you sure you want to leave{" "}
+                <span className="font-semibold text-[#111111]">
+                  {community.name}
+                </span>
+                ? If you leave, you will be removed from your{" "}
+                <span className="font-semibold text-[#111111] capitalize">
+                  {community.membershipRole}
+                </span>{" "}
+                role and lose management access.
+              </>
+            ) : (
+              <>
+                Are you sure you want to leave{" "}
+                <span className="font-semibold text-[#111111]">
+                  {community.name}
+                </span>
+                ?
+              </>
+            )}
+          </p>
+          <div className="flex justify-end gap-2 mt-5">
+            <button
+              type="button"
+              disabled={joining}
+              onClick={() => setConfirmUnjoinOpen(false)}
+              className="px-4 py-2 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={joining}
+              onClick={handleConfirmUnjoin}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-red-600 text-white text-[13px] font-medium hover:bg-red-700 disabled:opacity-60"
+            >
+              {joining && <Loader2 size={14} className="animate-spin" />}
+              Leave Community
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

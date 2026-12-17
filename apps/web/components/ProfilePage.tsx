@@ -825,12 +825,12 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
 
           {/* Navigation Card */}
           <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex lg:flex-col gap-1 overflow-x-auto">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
+            {SECTIONS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveSection(id)}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left whitespace-nowrap ${
+                className={`flex items-center px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left whitespace-nowrap ${
                   activeSection === id
                     ? "text-[#111111] shadow-sm"
                     : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"
@@ -841,7 +841,6 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
                     : {}
                 }
               >
-                <Icon size={15} strokeWidth={1.8} />
                 {label}
               </button>
             ))}
@@ -1032,12 +1031,12 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
               <div className="flex flex-col md:flex-row h-[72vh] max-h-[580px]">
                 {/* Modal Left Sidebar */}
                 <div className="w-full md:w-[210px] shrink-0 border-b md:border-b-0 md:border-r border-[#E5E5EA] bg-[#FAFAFB] p-3 flex md:flex-col gap-1 overflow-x-auto">
-                  {MODAL_SECTIONS.map(({ id, label, icon: Icon }) => (
+                  {MODAL_SECTIONS.map(({ id, label }) => (
                     <button
                       key={id}
                       type="button"
                       onClick={() => scrollToModalSection(id)}
-                      className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left whitespace-nowrap ${
+                      className={`flex items-center px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left whitespace-nowrap ${
                         modalSection === id
                           ? "text-[#111111] shadow-xs"
                           : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F0F0F3]"
@@ -1048,7 +1047,6 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
                           : {}
                       }
                     >
-                      <Icon size={15} strokeWidth={1.8} />
                       {label}
                     </button>
                   ))}

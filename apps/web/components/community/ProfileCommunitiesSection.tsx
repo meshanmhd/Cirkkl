@@ -181,7 +181,12 @@ export default function ProfileCommunitiesSection() {
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {communities.map((community) => (
-                <CommunityCard key={community.id} community={community} />
+                <CommunityCard
+                  key={community.id}
+                  community={community}
+                  href={relationFilter === "managing" ? `/dashboard?orgId=${community.id}` : undefined}
+                  openInNewTab={relationFilter === "managing"}
+                />
               ))}
             </div>
             {totalPages > 1 && (

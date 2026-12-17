@@ -419,6 +419,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     const page = filters?.page ?? 1;
     const limit = filters?.limit ?? 24;
     const MANAGING_ROLES = new Set(["ceo", "lead", "co-lead", "owner"]);
+    const VIEW_ONLY_PERMISSIONS = new Set(["events.view", "announcements.view", "members.view"]);
 
     const memberRows = await this.db
       .selectFrom("members")
@@ -427,11 +428,45 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       .execute()
       .catch(() => []);
 
+    const memberOrgIdsRaw = Array.from(new Set(memberRows.map((r) => r.org_id).filter(Boolean))) as string[];
+    const managingRoleKeysByOrg = new Map<string, Set<string>>();
+    if (memberOrgIdsRaw.length > 0) {
+      const roleRows = await this.db
+        .selectFrom("org_roles")
+        .select(["org_id", "slug", "permissions"])
+        .where("org_id", "in", memberOrgIdsRaw)
+        .execute()
+        .catch(() => []);
+
+      for (const rr of roleRows as Array<{ org_id: string; slug: string; permissions: unknown }>) {
+        const perms = Array.isArray(rr.permissions)
+          ? rr.permissions
+          : typeof rr.permissions === "string"
+            ? (() => {
+                try {
+                  return JSON.parse(rr.permissions);
+                } catch {
+                  return [];
+                }
+              })()
+            : [];
+        const hasManagementPerm = perms.some((p: unknown) => typeof p === "string" && !VIEW_ONLY_PERMISSIONS.has(p));
+        if (hasManagementPerm) {
+          const set = managingRoleKeysByOrg.get(rr.org_id) ?? new Set<string>();
+          set.add(String(rr.slug).toLowerCase());
+          managingRoleKeysByOrg.set(rr.org_id, set);
+        }
+      }
+    }
+
     const roleByOrgId = new Map<string, { relation: "joined" | "managing"; membershipRole: string }>();
     for (const row of memberRows) {
       if (!row.org_id) continue;
       const normalizedRole = (row.role || "member").toLowerCase();
-      const relation: "joined" | "managing" = MANAGING_ROLES.has(normalizedRole) ? "managing" : "joined";
+      const orgManagingRoles = managingRoleKeysByOrg.get(row.org_id);
+      const isManaging =
+        MANAGING_ROLES.has(normalizedRole) || (orgManagingRoles?.has(normalizedRole) ?? false);
+      const relation: "joined" | "managing" = isManaging ? "managing" : "joined";
       const existing = roleByOrgId.get(row.org_id);
       if (!existing || (existing.relation === "joined" && relation === "managing")) {
         roleByOrgId.set(row.org_id, {
@@ -483,8 +518,10 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       };
     });
 
-    if (filters?.relation === "joined" || filters?.relation === "managing") {
-      mapped = mapped.filter((item) => item.relation === filters.relation);
+    if (filters?.relation === "joined") {
+      mapped = mapped.filter((item) => roleByOrgId.has(item.id));
+    } else if (filters?.relation === "managing") {
+      mapped = mapped.filter((item) => item.relation === "managing");
     }
 
     const enriched = await this.enrichAndSortCommunities(mapped, filters?.sort ?? "recent");
@@ -921,6 +958,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
           "events.scan_attendance",
           "announcements.view",
           "announcements.create",
+          "announcements.edit",
           "members.view",
           "community.manage_join_requests",
         ],
@@ -939,6 +977,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
           "events.scan_attendance",
           "announcements.view",
           "announcements.create",
+          "announcements.edit",
           "members.view",
         ],
       },

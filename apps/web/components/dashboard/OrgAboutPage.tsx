@@ -745,12 +745,12 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
           </div>
 
           <div className="hidden lg:flex lg:flex-col bg-white rounded-[20px] border border-[#E5E5EA] p-2 gap-1">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
+            {SECTIONS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => scrollTo(id)}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left whitespace-nowrap ${
+                className={`flex items-center px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left whitespace-nowrap ${
                   activeSection === id
                     ? "text-[#111111] shadow-sm"
                     : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"
@@ -761,7 +761,6 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     : {}
                 }
               >
-                <Icon size={14} strokeWidth={1.8} />
                 {label}
               </button>
             ))}

@@ -319,7 +319,7 @@ export type LookupMemberCandidateOutput = z.infer<typeof LookupMemberCandidateOu
 
 export const InviteOrgMemberInputSchema = z.object({
   identifier: z.string().trim().min(1),
-  role: OrgMemberInviteRoleSchema.default("member"),
+  role: z.string().trim().min(1).max(60).default("member"),
   department: z.string().trim().max(80).nullable().optional(),
 });
 export type InviteOrgMemberInput = z.infer<typeof InviteOrgMemberInputSchema>;
@@ -880,6 +880,7 @@ export const ORG_PERMISSION_KEYS = [
   "events.scan_attendance",
   "announcements.view",
   "announcements.create",
+  "announcements.edit",
   "announcements.delete",
   "members.view",
   "members.invite",
@@ -1065,3 +1066,18 @@ export const DeleteCommunityOutputSchema = z.object({
   success: z.boolean(),
 });
 export type DeleteCommunityOutput = z.infer<typeof DeleteCommunityOutputSchema>;
+
+export const GetOrgContextOutputSchema = z.object({
+  orgId: z.string().uuid(),
+  orgName: z.string(),
+  logoUrl: z.string().nullable().optional(),
+  bannerUrl: z.string().nullable().optional(),
+  isOwner: z.boolean(),
+  role: z.object({
+    name: z.string(),
+    slug: z.string(),
+    color: z.string(),
+  }),
+  permissions: z.array(OrgPermissionSchema),
+});
+export type GetOrgContextOutput = z.infer<typeof GetOrgContextOutputSchema>;

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { api } from "@/lib/api";
 import { EventManagePage } from "@/components/dashboard/EventManagePage";
+import { NoDashboardAccess } from "@/components/dashboard/NoDashboardAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -8,10 +9,20 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
   const { id } = await params;
 
   try {
-    const [event, regData, roleData] = await Promise.all([
+    const ctx = await api.org.getContext();
+    if (!ctx.isOwner && !ctx.permissions.includes("events.view")) {
+      return <NoDashboardAccess />;
+    }
+  } catch {
+    // Fallback if context fails
+  }
+
+  try {
+    const [event, regData, roleData, orgCtx] = await Promise.all([
       api.events.getForOrg(id),
-      api.org.getEventRegistrations(id),
-      api.org.getEventRoles(id),
+      api.org.getEventRegistrations(id).catch(() => ({ items: [] })),
+      api.org.getEventRoles(id).catch(() => ({ roles: [], availableMembers: [], orgAdmin: undefined })),
+      api.org.getContext().catch(() => null),
     ]);
 
     const registrations = regData.items.map(r => ({
@@ -111,6 +122,9 @@ export default async function ManageEventPage({ params }: { params: Promise<{ id
         eventRoles={eventRoles}
         eventId={id}
         siteUrl={siteUrl}
+        userRole={((event as any).myRole as any) || "viewer"}
+        orgPermissions={orgCtx?.permissions}
+        isOrgOwner={orgCtx?.isOwner}
         orgAdmin={roleData.orgAdmin}
         teams={teams}
         teamMembers={teamMembers}

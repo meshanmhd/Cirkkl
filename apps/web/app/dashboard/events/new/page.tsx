@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { api, getErrorMessage } from "@/lib/api";
+import { useDashboardPermissions } from "@/components/dashboard/DashboardPermissionsContext";
+import { NoDashboardAccess } from "@/components/dashboard/NoDashboardAccess";
 import {
   ArrowLeft, Image as ImageIcon, Plus, X, Loader2,
   Upload, Globe, MapPin, Wifi, Car, UtensilsCrossed,
@@ -214,6 +216,9 @@ const inputCls = "w-full px-4 py-2.5 rounded-xl border border-[#E5E5EA] bg-white
 
 export default function NewEventPage() {
   const router = useRouter();
+  const { hasPermission } = useDashboardPermissions();
+  const canCreate = hasPermission("events.create");
+  const canViewMembers = hasPermission("members.view");
   const [loading, setLoading] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState("");
@@ -257,6 +262,7 @@ export default function NewEventPage() {
   const [isUnlimitedCapacity, setIsUnlimitedCapacity] = useState(true);
 
   useEffect(() => {
+    if (!canViewMembers || !canCreate) return;
     async function fetchMembers() {
       try {
         const data = await api.org.listMembers();
@@ -265,12 +271,12 @@ export default function NewEventPage() {
           name: m.name || m.email || "Member",
           avatar_url: m.avatarUrl || undefined,
         })));
-      } catch (err) {
-        console.error(err);
+      } catch {
+        // Ignore if member directory is unavailable for this role
       }
     }
     fetchMembers();
-  }, []);
+  }, [canViewMembers, canCreate]);
 
   const [banner, setBanner] = useState<ImageState>({ file: null, preview: null });
   const [poster, setPoster] = useState<ImageState>({ file: null, preview: null });
@@ -459,21 +465,24 @@ export default function NewEventPage() {
     }
   };
 
+  if (!canCreate) {
+    return <NoDashboardAccess />;
+  }
+
   return (
     <div className="flex gap-6 max-w-6xl mx-auto pb-20">
       {/* Sticky Section Nav */}
       <aside className="hidden lg:block w-52 shrink-0">
         <div className="sticky top-20 bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex flex-col gap-0.5">
-          {SECTIONS.map(({ id, label, icon: Icon }) => (
+          {SECTIONS.map(({ id, label }) => (
             <button
               key={id}
               type="button"
               onClick={() => scrollTo(id)}
-              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"
+              className={`flex items-center px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"
                 }`}
               style={activeSection === id ? { background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" } : {}}
             >
-              <Icon size={14} strokeWidth={1.8} />
               {label}
             </button>
           ))}

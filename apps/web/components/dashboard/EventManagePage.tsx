@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, getErrorMessage } from "@/lib/api";
+import { api, getErrorMessage, type OrgPermission } from "@/lib/api";
 import {
   ArrowLeft, LayoutDashboard, Users, CheckSquare, Shield,
   Calendar, MapPin, Globe, Tag, Eye, EyeOff,
@@ -80,19 +80,27 @@ interface Props {
   eventId: string;
   siteUrl?: string;
   userRole?: "owner" | "manager" | "volunteer" | "viewer";
+  orgPermissions?: OrgPermission[];
+  isOrgOwner?: boolean;
   standalone?: boolean;
   orgAdmin?: { id: string; name: string; email?: string | null; role: "admin" };
   teams?: any[];
   teamMembers?: any[];
 }
-export function EventManagePage({ event: initialEvent, registrations: initialRegs, profiles, orgMembers, eventRoles: initialRoles, eventId, siteUrl = "https://cirkkl.com", userRole = "owner", standalone = false, orgAdmin, teams: initialTeams = [], teamMembers = [] }: Props) {
+export function EventManagePage({ event: initialEvent, registrations: initialRegs, profiles, orgMembers, eventRoles: initialRoles, eventId, siteUrl = "https://cirkkl.com", userRole = "owner", orgPermissions, isOrgOwner, standalone = false, orgAdmin, teams: initialTeams = [], teamMembers = [] }: Props) {
   const router = useRouter();
-  const canEdit = userRole === "owner";
+  const permSet = orgPermissions ? new Set<OrgPermission>(orgPermissions) : null;
+  const canEdit = permSet ? (Boolean(isOrgOwner) || permSet.has("events.edit")) : userRole === "owner";
+  const canDelete = permSet ? (Boolean(isOrgOwner) || permSet.has("events.delete")) : userRole === "owner";
   const canViewRegistrations = true;
-  const canEditRegistrations = userRole === "owner" || userRole === "manager";
+  const canEditRegistrations = permSet
+    ? (Boolean(isOrgOwner) || permSet.has("events.manage_registrations"))
+    : (userRole === "owner" || userRole === "manager");
   const canViewAttendance = true;
-  const canMarkAttendance = userRole === "owner" || userRole === "manager" || userRole === "volunteer";
-  const canManageRoles = userRole === "owner";
+  const canMarkAttendance = permSet
+    ? (Boolean(isOrgOwner) || permSet.has("events.scan_attendance"))
+    : (userRole === "owner" || userRole === "manager" || userRole === "volunteer");
+  const canManageRoles = Boolean(isOrgOwner) || userRole === "owner";
   const basePath = standalone ? "/manage-events" : "/dashboard/events";
   const visibleSections = useMemo(
     () =>
@@ -508,10 +516,12 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                   <Edit size={13} />
                   Edit
                 </Link>
-                <button onClick={() => setDeleteConfirm(true)} className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#9E9EA7] hover:text-red-500 hover:bg-red-50 transition-all">
-                  <Trash2 size={15} />
-                </button>
               </>
+            )}
+            {canDelete && (
+              <button onClick={() => setDeleteConfirm(true)} className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[#9E9EA7] hover:text-red-500 hover:bg-red-50 transition-all">
+                <Trash2 size={15} />
+              </button>
             )}
           </div>
         </div>
@@ -532,11 +542,10 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
         )}
         <aside className="hidden lg:block w-48 shrink-0">
           <div className={`sticky ${standalone ? "top-[104px]" : "top-[160px]"} bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex flex-col gap-0.5`}>
-            {visibleSections.map(({ id, label, icon: Icon }) => (
+            {visibleSections.map(({ id, label }) => (
               <button key={id} onClick={() => setActiveSection(id)}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"}`}
+                className={`flex items-center px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left ${activeSection === id ? "text-[#111111] shadow-sm" : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"}`}
                 style={activeSection === id ? { background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" } : {}}>
-                <Icon size={14} strokeWidth={1.8} />
                 {label}
               </button>
             ))}
@@ -925,7 +934,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
           )}
 
           {activeSection === "roles" && canManageRoles && (
-            <SectionCard id="roles" title="Roles" subtitle="Grant org members access to manage this event"
+            <SectionCard id="roles" title="Event Roles"
               action={<button onClick={openAddRoleModal} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}><UserPlus size={13} />Add Member</button>}>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#6E6E73] mb-1">
                 {ROLE_OPTIONS.map((r, i) => (
