@@ -656,6 +656,7 @@ export const PublicCommunityItemSchema = z.object({
   memberCount: z.number().int().min(0),
   eventCount: z.number().int().min(0),
   cklVerified: z.boolean().default(false),
+  visibility: z.enum(["public", "private"]).default("public"),
   createdAt: z.string(),
 });
 export type PublicCommunityItem = z.infer<typeof PublicCommunityItemSchema>;
@@ -735,6 +736,12 @@ export const CommunityDetailSchema = PublicCommunityItemSchema.extend({
   vision: z.string().nullable().optional(),
   isMember: z.boolean().default(false),
   membershipRole: z.string().nullable().optional(),
+  isArchived: z.boolean().default(false),
+  isDisabled: z.boolean().default(false),
+  joiningMethod: z.enum(["direct", "request"]).default("direct"),
+  registrationsEnabled: z.boolean().default(true),
+  joinRequestsEnabled: z.boolean().default(true),
+  joinRequestStatus: z.enum(["pending", "approved", "rejected"]).nullable().optional(),
 });
 export type CommunityDetail = z.infer<typeof CommunityDetailSchema>;
 
@@ -844,5 +851,217 @@ export type GetCommunityDetailOutput = z.infer<typeof GetCommunityDetailOutputSc
 export const JoinCommunityOutputSchema = z.object({
   joined: z.boolean(),
   role: z.string().nullable().optional(),
+  requestStatus: z.enum(["pending", "approved"]).nullable().optional(),
 });
 export type JoinCommunityOutput = z.infer<typeof JoinCommunityOutputSchema>;
+
+// ==========================================
+// Community Settings, Join Requests, Roles & Logs
+// ==========================================
+
+export const OrgVisibilitySchema = z.enum(["public", "private"]);
+export type OrgVisibility = z.infer<typeof OrgVisibilitySchema>;
+
+export const OrgJoiningMethodSchema = z.enum(["direct", "request"]);
+export type OrgJoiningMethod = z.infer<typeof OrgJoiningMethodSchema>;
+
+export const OrgJoinRequestApprovalModeSchema = z.enum(["auto", "manual"]);
+export type OrgJoinRequestApprovalMode = z.infer<typeof OrgJoinRequestApprovalModeSchema>;
+
+export const OrgJoinRequestStatusSchema = z.enum(["pending", "approved", "rejected"]);
+export type OrgJoinRequestStatus = z.infer<typeof OrgJoinRequestStatusSchema>;
+
+export const ORG_PERMISSION_KEYS = [
+  "events.view",
+  "events.create",
+  "events.edit",
+  "events.delete",
+  "events.manage_registrations",
+  "events.scan_attendance",
+  "announcements.view",
+  "announcements.create",
+  "announcements.delete",
+  "members.view",
+  "members.invite",
+  "members.manage_roles",
+  "members.remove",
+  "community.edit_about",
+  "community.manage_settings",
+  "community.manage_join_requests",
+] as const;
+
+export const OrgPermissionSchema = z.enum(ORG_PERMISSION_KEYS);
+export type OrgPermission = z.infer<typeof OrgPermissionSchema>;
+
+export const OrgSettingsSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  visibility: OrgVisibilitySchema.default("public"),
+  hiddenFromDiscovery: z.boolean().default(false),
+  isArchived: z.boolean().default(false),
+  archivedAt: z.string().nullable().optional(),
+  isDisabled: z.boolean().default(false),
+  disabledAt: z.string().nullable().optional(),
+  joiningMethod: OrgJoiningMethodSchema.default("direct"),
+  registrationsEnabled: z.boolean().default(true),
+  joinRequestsEnabled: z.boolean().default(true),
+  joinRequestApprovalMode: OrgJoinRequestApprovalModeSchema.default("manual"),
+  defaultRole: z.string().default("member"),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type OrgSettings = z.infer<typeof OrgSettingsSchema>;
+
+export const GetOrgSettingsOutputSchema = z.object({
+  settings: OrgSettingsSchema,
+});
+export type GetOrgSettingsOutput = z.infer<typeof GetOrgSettingsOutputSchema>;
+
+export const UpdateOrgSettingsInputSchema = z.object({
+  visibility: OrgVisibilitySchema.optional(),
+  hiddenFromDiscovery: z.boolean().optional(),
+  joiningMethod: OrgJoiningMethodSchema.optional(),
+  registrationsEnabled: z.boolean().optional(),
+  joinRequestsEnabled: z.boolean().optional(),
+  joinRequestApprovalMode: OrgJoinRequestApprovalModeSchema.optional(),
+  defaultRole: z.string().trim().min(1).max(60).optional(),
+});
+export type UpdateOrgSettingsInput = z.infer<typeof UpdateOrgSettingsInputSchema>;
+
+export const UpdateOrgSettingsOutputSchema = z.object({
+  settings: OrgSettingsSchema,
+});
+export type UpdateOrgSettingsOutput = z.infer<typeof UpdateOrgSettingsOutputSchema>;
+
+export const OrgJoinRequestItemSchema = z.object({
+  id: z.string().uuid(),
+  orgId: z.string().uuid(),
+  userId: z.string().uuid(),
+  userName: z.string(),
+  userEmail: z.string().default(""),
+  cklId: z.string().nullable().optional(),
+  avatarUrl: z.string().nullable().optional(),
+  status: OrgJoinRequestStatusSchema,
+  reviewerId: z.string().uuid().nullable().optional(),
+  reviewedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type OrgJoinRequestItem = z.infer<typeof OrgJoinRequestItemSchema>;
+
+export const ListOrgJoinRequestsInputSchema = z.object({
+  status: z.enum(["all", "pending", "approved", "rejected"]).default("all"),
+});
+export type ListOrgJoinRequestsInput = z.infer<typeof ListOrgJoinRequestsInputSchema>;
+
+export const ListOrgJoinRequestsOutputSchema = z.object({
+  items: z.array(OrgJoinRequestItemSchema),
+});
+export type ListOrgJoinRequestsOutput = z.infer<typeof ListOrgJoinRequestsOutputSchema>;
+
+export const ReviewOrgJoinRequestOutputSchema = z.object({
+  request: OrgJoinRequestItemSchema,
+});
+export type ReviewOrgJoinRequestOutput = z.infer<typeof ReviewOrgJoinRequestOutputSchema>;
+
+export const OrgRoleSchema = z.object({
+  id: z.string().uuid(),
+  orgId: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
+  description: z.string().nullable().optional(),
+  color: z.string().default("#6E6E73"),
+  isSystem: z.boolean().default(false),
+  permissions: z.array(z.string()).default([]),
+  memberCount: z.number().int().min(0).default(0),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type OrgRoleItem = z.infer<typeof OrgRoleSchema>;
+
+export const ListOrgRolesOutputSchema = z.object({
+  items: z.array(OrgRoleSchema),
+});
+export type ListOrgRolesOutput = z.infer<typeof ListOrgRolesOutputSchema>;
+
+export const CreateOrgRoleInputSchema = z.object({
+  name: z.string().trim().min(1, "Role name is required").max(50, "Role name must be 50 characters or fewer"),
+  description: z.string().trim().max(240, "Description must be 240 characters or fewer").nullable().optional(),
+  color: z.string().trim().max(20).optional().default("#6E6E73"),
+  permissions: z.array(OrgPermissionSchema).default([]),
+});
+export type CreateOrgRoleInput = z.infer<typeof CreateOrgRoleInputSchema>;
+
+export const CreateOrgRoleOutputSchema = z.object({
+  role: OrgRoleSchema,
+});
+export type CreateOrgRoleOutput = z.infer<typeof CreateOrgRoleOutputSchema>;
+
+export const UpdateOrgRoleInputSchema = z.object({
+  name: z.string().trim().min(1, "Role name is required").max(50, "Role name must be 50 characters or fewer").optional(),
+  description: z.string().trim().max(240, "Description must be 240 characters or fewer").nullable().optional(),
+  color: z.string().trim().max(20).optional(),
+  permissions: z.array(OrgPermissionSchema).optional(),
+});
+export type UpdateOrgRoleInput = z.infer<typeof UpdateOrgRoleInputSchema>;
+
+export const UpdateOrgRoleOutputSchema = z.object({
+  role: OrgRoleSchema,
+});
+export type UpdateOrgRoleOutput = z.infer<typeof UpdateOrgRoleOutputSchema>;
+
+export const DeleteOrgRoleOutputSchema = z.object({
+  success: z.boolean(),
+});
+export type DeleteOrgRoleOutput = z.infer<typeof DeleteOrgRoleOutputSchema>;
+
+export const OrgActivityLogItemSchema = z.object({
+  id: z.string().uuid(),
+  orgId: z.string().uuid(),
+  actorUserId: z.string().nullable().optional(),
+  actorName: z.string().nullable().optional(),
+  actorEmail: z.string().nullable().optional(),
+  action: z.string(),
+  targetType: z.string().nullable().optional(),
+  targetId: z.string().nullable().optional(),
+  summary: z.string(),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+  createdAt: z.string(),
+});
+export type OrgActivityLogItem = z.infer<typeof OrgActivityLogItemSchema>;
+
+export const ListOrgActivityLogsInputSchema = PaginationQuerySchema.extend({
+  action: z.string().optional(),
+  search: z.string().optional(),
+});
+export type ListOrgActivityLogsInput = z.infer<typeof ListOrgActivityLogsInputSchema>;
+
+export const ListOrgActivityLogsOutputSchema = z.object({
+  items: z.array(OrgActivityLogItemSchema),
+  meta: PaginationMetaSchema,
+});
+export type ListOrgActivityLogsOutput = z.infer<typeof ListOrgActivityLogsOutputSchema>;
+
+export const ToggleArchiveCommunityOutputSchema = z.object({
+  success: z.boolean(),
+  isArchived: z.boolean(),
+  archivedAt: z.string().nullable(),
+});
+export type ToggleArchiveCommunityOutput = z.infer<typeof ToggleArchiveCommunityOutputSchema>;
+
+export const ToggleDisableCommunityOutputSchema = z.object({
+  success: z.boolean(),
+  isDisabled: z.boolean(),
+  disabledAt: z.string().nullable(),
+});
+export type ToggleDisableCommunityOutput = z.infer<typeof ToggleDisableCommunityOutputSchema>;
+
+export const DeleteCommunityInputSchema = z.object({
+  confirmText: z.string().trim().min(1, "Please enter the confirmation text"),
+});
+export type DeleteCommunityInput = z.infer<typeof DeleteCommunityInputSchema>;
+
+export const DeleteCommunityOutputSchema = z.object({
+  success: z.boolean(),
+});
+export type DeleteCommunityOutput = z.infer<typeof DeleteCommunityOutputSchema>;

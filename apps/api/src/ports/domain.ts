@@ -38,8 +38,61 @@ export interface Organisation {
   githubUrl?: string | null;
   mission?: string | null;
   vision?: string | null;
+  visibility?: "public" | "private";
+  hiddenFromDiscovery?: boolean;
+  isArchived?: boolean;
+  archivedAt?: Date | null;
+  isDisabled?: boolean;
+  disabledAt?: Date | null;
+  joiningMethod?: "direct" | "request";
+  registrationsEnabled?: boolean;
+  joinRequestsEnabled?: boolean;
+  joinRequestApprovalMode?: "auto" | "manual";
+  defaultRole?: string;
+  settingsUpdatedAt?: Date;
   createdAt: Date;
   updatedAt?: Date;
+}
+
+export type OrgJoinRequestStatus = "pending" | "approved" | "rejected";
+
+export interface OrgJoinRequest {
+  id: string;
+  orgId: string;
+  userId: string;
+  status: OrgJoinRequestStatus;
+  reviewerId?: string | null;
+  reviewedAt?: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrgRole {
+  id: string;
+  orgId: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  color: string;
+  isSystem: boolean;
+  permissions: string[];
+  memberCount?: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrgActivityLog {
+  id: string;
+  orgId: string;
+  actorUserId?: string | null;
+  actorName?: string | null;
+  actorEmail?: string | null;
+  action: string;
+  targetType?: string | null;
+  targetId?: string | null;
+  summary: string;
+  metadata?: Record<string, unknown>;
+  createdAt: Date;
 }
 
 export interface Member {

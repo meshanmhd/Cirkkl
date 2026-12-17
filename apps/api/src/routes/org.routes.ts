@@ -6,12 +6,16 @@ import {
   ConfirmAttendanceInputSchema,
   CreateAnnouncementInputSchema,
   CreateEventRoleInputSchema,
+  CreateOrgRoleInputSchema,
+  DeleteCommunityInputSchema,
   DeleteEventRoleInputSchema,
   GetEventRolesInputSchema,
   GetOrgAboutInputSchema,
   GetOrgEventRegistrationsInputSchema,
   InviteOrgMemberInputSchema,
   ListMembersInputSchema,
+  ListOrgActivityLogsInputSchema,
+  ListOrgJoinRequestsInputSchema,
   LookupMemberCandidateInputSchema,
   RejectRegistrationInputSchema,
   RemoveMemberInputSchema,
@@ -21,6 +25,8 @@ import {
   UpdateAnnouncementInputSchema,
   UpdateMemberRoleInputSchema,
   UpdateOrgAboutInputSchema,
+  UpdateOrgRoleInputSchema,
+  UpdateOrgSettingsInputSchema,
 } from "@cirkkl/contracts";
 import { OrgService } from "../services/org.service";
 import { requireOrg, requireUser } from "./middleware/auth";
@@ -233,6 +239,112 @@ export function createOrgRoutes(orgService: OrgService) {
     const caller = c.get("caller");
     const announcementId = c.req.param("announcementId")!;
     const result = await orgService.deleteOrgAnnouncement(announcementId, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/settings", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.getOrgSettings(caller);
+    return c.json(result, 200);
+  });
+
+  router.put("/settings", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const body = await c.req.json();
+    const parsed = UpdateOrgSettingsInputSchema.parse(body);
+    const result = await orgService.updateOrgSettings(parsed, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/join-requests", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const query = c.req.query();
+    const parsed = ListOrgJoinRequestsInputSchema.parse(query);
+    const result = await orgService.listJoinRequests(caller, parsed.status);
+    return c.json(result, 200);
+  });
+
+  router.post("/join-requests/:requestId/approve", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const requestId = c.req.param("requestId")!;
+    const result = await orgService.approveJoinRequest(requestId, caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/join-requests/:requestId/reject", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const requestId = c.req.param("requestId")!;
+    const result = await orgService.rejectJoinRequest(requestId, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/roles", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.listOrgRoles(caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/roles", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const body = await c.req.json();
+    const parsed = CreateOrgRoleInputSchema.parse(body);
+    const result = await orgService.createOrgRole(parsed, caller);
+    return c.json(result, 201);
+  });
+
+  router.patch("/roles/:roleId", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const roleId = c.req.param("roleId")!;
+    const body = await c.req.json();
+    const parsed = UpdateOrgRoleInputSchema.parse(body);
+    const result = await orgService.updateOrgRole(roleId, parsed, caller);
+    return c.json(result, 200);
+  });
+
+  router.delete("/roles/:roleId", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const roleId = c.req.param("roleId")!;
+    const result = await orgService.deleteOrgRole(roleId, caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/activity-logs", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const query = c.req.query();
+    const parsed = ListOrgActivityLogsInputSchema.parse(query);
+    const result = await orgService.listOrgActivityLogs(caller, parsed);
+    return c.json(result, 200);
+  });
+
+  router.post("/archive", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.archiveCommunity(caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/unarchive", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.unarchiveCommunity(caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/disable", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.disableCommunity(caller);
+    return c.json(result, 200);
+  });
+
+  router.post("/enable", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const result = await orgService.enableCommunity(caller);
+    return c.json(result, 200);
+  });
+
+  router.delete("/community", requireOrg(), async (c) => {
+    const caller = c.get("caller");
+    const body = await c.req.json();
+    const parsed = DeleteCommunityInputSchema.parse(body);
+    const result = await orgService.deleteCommunity(parsed.confirmText, caller);
     return c.json(result, 200);
   });
 

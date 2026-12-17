@@ -2485,5 +2485,269 @@ describe("API Service Layer Tests", () => {
       expect(independentJson.items.some((c: any) => c.name === "Robotics Society")).toBe(false);
     });
   });
+
+  describe("community settings, visibility, discovery, join requests, roles & danger zone", () => {
+    it("enforces visibility, hiddenFromDiscovery, joining methods, join requests, roles, disabling, and permanent deletion", async () => {
+      const { app, ports } = container;
+      const orgId = "88888888-8888-4888-8888-888888888801";
+      const userAId = "88888888-8888-4888-8888-888888888802";
+      const userBId = "88888888-8888-4888-8888-888888888803";
+
+      await ports.orgRepo.create({
+        ownerId: orgId,
+        name: "AI Builders Club",
+        email: "ai@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+        category: "Tech",
+        tagline: "Practical AI builders",
+      });
+
+      await ports.eventRepo.create({
+        organisationId: orgId,
+        title: "AI Demo Day",
+        slug: "ai-demo-day",
+        description: "Showcase AI projects",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      await ports.profileRepo.create({
+        userId: userAId,
+        email: "alice@campus.edu",
+        fullName: "Alice",
+        isProfileCompleted: true,
+      });
+      await ports.profileRepo.create({
+        userId: userBId,
+        email: "bob@campus.edu",
+        fullName: "Bob",
+        isProfileCompleted: true,
+      });
+
+      const orgToken = "settings-org-token";
+      const userAToken = "settings-usera-token";
+      const userBToken = "settings-userb-token";
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === orgToken) return { userId: orgId, email: "ai@campus.edu" };
+        if (token === userAToken) return { userId: userAId, email: "alice@campus.edu" };
+        if (token === userBToken) return { userId: userBId, email: "bob@campus.edu" };
+        return originalVerify(token);
+      };
+
+      try {
+        // 1. Non-org user cannot access org settings
+        const forbiddenRes = await app.request("/api/v1/org/settings", {
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(forbiddenRes.status).toBe(403);
+
+        // 2. Private community STILL appears in discovery when hiddenFromDiscovery=false,
+        //    but hides internal events/announcements from non-members
+        const privateUpdateRes = await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ visibility: "private", hiddenFromDiscovery: false }),
+        });
+        expect(privateUpdateRes.status).toBe(200);
+        expect((await privateUpdateRes.json()).settings.visibility).toBe("private");
+
+        const discoveryPrivate = await (await app.request("/api/v1/communities")).json();
+        const foundPrivate = discoveryPrivate.items.find((c: any) => c.id === orgId);
+        expect(foundPrivate).toBeDefined();
+        expect(foundPrivate.visibility).toBe("private");
+
+        const nonMemberDetail = await (
+          await app.request(`/api/v1/communities/${orgId}`, {
+            headers: { Authorization: `Bearer ${userAToken}` },
+          })
+        ).json();
+        expect(nonMemberDetail.community.name).toBe("AI Builders Club");
+        expect(nonMemberDetail.community.visibility).toBe("private");
+        expect(nonMemberDetail.events).toHaveLength(0);
+
+        // 3. Hidden from Discovery hides community from discovery without changing visibility
+        const hideRes = await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ hiddenFromDiscovery: true }),
+        });
+        expect(hideRes.status).toBe(200);
+        const hiddenSettings = (await hideRes.json()).settings;
+        expect(hiddenSettings.visibility).toBe("private");
+        expect(hiddenSettings.hiddenFromDiscovery).toBe(true);
+
+        const discoveryHidden = await (await app.request("/api/v1/communities")).json();
+        expect(discoveryHidden.items.some((c: any) => c.id === orgId)).toBe(false);
+
+        // Direct URL still works for hidden community
+        const directRes = await app.request(`/api/v1/communities/${orgId}`);
+        expect(directRes.status).toBe(200);
+
+        // 4. Create custom role, set as defaultRole, and test Request-to-Join (manual approval)
+        const createRoleRes = await app.request("/api/v1/org/roles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({
+            name: "Contributor",
+            description: "Active community contributor",
+            color: "#0EA5E9",
+            permissions: ["events.view", "announcements.view"],
+          }),
+        });
+        expect(createRoleRes.status).toBe(201);
+        const contributorRole = (await createRoleRes.json()).role;
+
+        await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({
+            joiningMethod: "request",
+            joinRequestsEnabled: true,
+            joinRequestApprovalMode: "manual",
+            defaultRole: contributorRole.slug,
+          }),
+        });
+
+        // User A submits join request -> pending
+        const reqJoinRes = await app.request(`/api/v1/communities/${orgId}/join`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(reqJoinRes.status).toBe(200);
+        const reqJoinJson = await reqJoinRes.json();
+        expect(reqJoinJson.joined).toBe(false);
+        expect(reqJoinJson.requestStatus).toBe("pending");
+
+        // Duplicate pending request is rejected
+        const dupReqRes = await app.request(`/api/v1/communities/${orgId}/join`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(dupReqRes.status).toBe(409);
+
+        // Admin lists and approves User A's request -> assigns Contributor role
+        const listReqJson = await (
+          await app.request("/api/v1/org/join-requests?status=pending", {
+            headers: { Authorization: `Bearer ${orgToken}` },
+          })
+        ).json();
+        expect(listReqJson.items).toHaveLength(1);
+        const reqId = listReqJson.items[0].id;
+
+        const approveRes = await app.request(`/api/v1/org/join-requests/${reqId}/approve`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(approveRes.status).toBe(200);
+        expect((await approveRes.json()).request.status).toBe("approved");
+
+        // Approved member can now see internal private events!
+        const memberDetail = await (
+          await app.request(`/api/v1/communities/${orgId}`, {
+            headers: { Authorization: `Bearer ${userAToken}` },
+          })
+        ).json();
+        expect(memberDetail.community.isMember).toBe(true);
+        expect(memberDetail.community.membershipRole).toBe(contributorRole.slug);
+        expect(memberDetail.events).toHaveLength(1);
+
+        // 5. Cannot delete role assigned to a member
+        const deleteAssignedRoleRes = await app.request(`/api/v1/org/roles/${contributorRole.id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(deleteAssignedRoleRes.status).toBe(400);
+
+        // 6. Auto-approve mode grants immediate membership to User B
+        await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ joinRequestApprovalMode: "auto" }),
+        });
+        const autoJoinRes = await app.request(`/api/v1/communities/${orgId}/join`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userBToken}` },
+        });
+        expect(autoJoinRes.status).toBe(200);
+        const autoJoinJson = await autoJoinRes.json();
+        expect(autoJoinJson.joined).toBe(true);
+        expect(autoJoinJson.requestStatus).toBe("approved");
+
+        // 7. Disable community keeps it discoverable/readable, blocks joining; then reactivate
+        const disableRes = await app.request("/api/v1/org/disable", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(disableRes.status).toBe(200);
+        expect((await disableRes.json()).isDisabled).toBe(true);
+
+        const disabledDetailRes = await app.request(`/api/v1/communities/${orgId}`, {
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(disabledDetailRes.status).toBe(200);
+
+        const enableRes = await app.request("/api/v1/org/enable", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(enableRes.status).toBe(200);
+        expect((await enableRes.json()).isDisabled).toBe(false);
+
+        // 7b. Archive community hides it from discovery and blocks all access, then unarchive
+        const archiveRes = await app.request("/api/v1/org/archive", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(archiveRes.status).toBe(200);
+        expect((await archiveRes.json()).isArchived).toBe(true);
+
+        const archivedDetailRes = await app.request(`/api/v1/communities/${orgId}`, {
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(archivedDetailRes.status).toBe(403);
+
+        const unarchiveRes = await app.request("/api/v1/org/unarchive", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(unarchiveRes.status).toBe(200);
+        expect((await unarchiveRes.json()).isArchived).toBe(false);
+
+        // 8. Activity logs recorded actions
+        const logsJson = await (
+          await app.request("/api/v1/org/activity-logs?limit=20", {
+            headers: { Authorization: `Bearer ${orgToken}` },
+          })
+        ).json();
+        expect(logsJson.items.some((l: any) => l.action === "join_request.approved")).toBe(true);
+        expect(logsJson.items.some((l: any) => l.action === "community.disabled")).toBe(true);
+        expect(logsJson.items.some((l: any) => l.action === "community.archived")).toBe(true);
+
+        // 9. Permanent delete requires exact "delete [community name]"
+        const badDelete = await app.request("/api/v1/org/community", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ confirmText: "AI Builders Club" }),
+        });
+        expect(badDelete.status).toBe(400);
+
+        const okDelete = await app.request("/api/v1/org/community", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ confirmText: "delete AI Builders Club" }),
+        });
+        expect(okDelete.status).toBe(200);
+        expect(await ports.orgRepo.findById(orgId)).toBeNull();
+      } finally {
+        ports.authProvider.verifyToken = originalVerify;
+      }
+    });
+  });
 });
 
