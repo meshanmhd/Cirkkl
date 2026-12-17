@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { formatAnnouncementTime } from "@/lib/format-announcement-time";
 import {
   ArrowUpRight,
   BellOff,
@@ -12,12 +13,16 @@ import {
   Check,
   Flag,
   Globe,
+  Info,
+  Link2,
   Loader2,
   Mail,
   MapPin,
   MoreHorizontal,
   Phone,
+  Pin,
   Share2,
+  Users,
 } from "lucide-react";
 import {
   siFacebook,
@@ -25,7 +30,12 @@ import {
   siInstagram,
   siYoutube,
 } from "simple-icons";
-import type { CommunityDetail, CommunityEventItem } from "@cirkkl/contracts";
+import type {
+  AnnouncementItem,
+  CommunityDetail,
+  CommunityEventItem,
+  CoreMemberItem,
+} from "@cirkkl/contracts";
 import type { Event } from "@/data/events";
 import {
   DropdownMenu,
@@ -41,6 +51,8 @@ import { useAuth } from "@/lib/auth/context";
 interface OrganisationPublicClientProps {
   initialCommunity: CommunityDetail;
   initialEvents: CommunityEventItem[];
+  initialAnnouncements?: AnnouncementItem[];
+  initialCoreMembers?: CoreMemberItem[];
 }
 
 function normalizeUrl(url?: string | null) {
@@ -93,6 +105,7 @@ function LinkedInSvg() {
 const SECTIONS = [
   { id: "announcements", label: "Announcements" },
   { id: "events", label: "Events" },
+  { id: "core-members", label: "Core Members" },
   { id: "about", label: "About" },
 ] as const;
 
@@ -101,6 +114,8 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 export default function OrganisationPublicClient({
   initialCommunity,
   initialEvents,
+  initialAnnouncements = [],
+  initialCoreMembers = [],
 }: OrganisationPublicClientProps) {
   const router = useRouter();
   const { user } = useAuth();
@@ -108,6 +123,7 @@ export default function OrganisationPublicClient({
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [showStatsTip, setShowStatsTip] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("announcements");
 
   function handleSelectSection(id: SectionId) {
@@ -334,9 +350,9 @@ export default function OrganisationPublicClient({
   return (
     <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col gap-6">
       {/* ─── TOP SOCIAL-MEDIA-STYLE HEADER CARD ─── */}
-      <section className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
+      <section className="bg-white rounded-[20px] border border-[#E5E5EA]">
         {/* Cover Banner */}
-        <div className="relative h-44 sm:h-52 w-full bg-[#F5F5F7] overflow-hidden">
+        <div className="relative h-44 sm:h-52 w-full bg-[#F5F5F7] rounded-t-[20px] overflow-hidden">
           {community.bannerUrl ? (
             <img
               src={community.bannerUrl}
@@ -399,19 +415,40 @@ export default function OrganisationPublicClient({
             <div className="sm:hidden shrink-0">{renderMoreMenu()}</div>
           </div>
 
-          {/* Plain text counts */}
-          <div className="mt-2 flex items-center gap-5 text-[14px]">
+          {/* Plain text counts with platform-only tooltip */}
+          <div className="mt-2 relative inline-flex items-center gap-5 text-[14px] group/stats">
             <span>
               <span className="font-semibold text-[#111111]">{community.memberCount}</span>{" "}
               <span className="text-[#6E6E73]">
                 {community.memberCount === 1 ? "member" : "members"}
               </span>
             </span>
-            <span>
-              <span className="font-semibold text-[#111111]">{community.eventCount}</span>{" "}
-              <span className="text-[#6E6E73]">
-                {community.eventCount === 1 ? "event" : "events"}
+            <span className="inline-flex items-center gap-1.5">
+              <span>
+                <span className="font-semibold text-[#111111]">{community.eventCount}</span>{" "}
+                <span className="text-[#6E6E73]">
+                  {community.eventCount === 1 ? "event" : "events"}
+                </span>
               </span>
+              <button
+                type="button"
+                onClick={() => setShowStatsTip((prev) => !prev)}
+                onBlur={() => setShowStatsTip(false)}
+                className="text-[#9E9EA7] hover:text-[#111111] transition-colors inline-flex items-center justify-center translate-y-[0.5px] focus:outline-none"
+                aria-label="About member and event counts"
+              >
+                <Info size={14} />
+              </button>
+            </span>
+            <span
+              role="tooltip"
+              className={`pointer-events-none absolute bottom-full left-0 mb-2 w-64 sm:w-72 px-3 py-2 rounded-xl bg-[#111111] text-white text-[11px] font-medium leading-snug shadow-md z-50 transition-all duration-150 ${
+                showStatsTip
+                  ? "visible opacity-100"
+                  : "invisible opacity-0 group-hover/stats:visible group-hover/stats:opacity-100"
+              }`}
+            >
+              Counts reflect members and events listed on Cirkkl only, not official organisation totals outside the platform.
             </span>
           </div>
 
@@ -476,21 +513,69 @@ export default function OrganisationPublicClient({
         </aside>
 
         <div className="flex-1 min-w-0 w-full min-h-[520px]">
-          {activeSection === "announcements" && (
-            <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-12 text-center flex flex-col items-center justify-center">
-              <Image
-                src="/noNotification.png"
-                alt="No announcements"
-                width={200}
-                height={200}
-                className="mb-4 opacity-90"
-              />
-              <h2 className="text-[15px] font-bold text-[#111111] mb-1">No announcements yet</h2>
-              <p className="text-[13px] text-[#6E6E73] max-w-sm">
-                Updates and announcements from {community.name} will appear here.
-              </p>
-            </div>
-          )}
+          {activeSection === "announcements" &&
+            (initialAnnouncements.length === 0 ? (
+              <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-12 text-center flex flex-col items-center justify-center">
+                <Image
+                  src="/noNotification.png"
+                  alt="No announcements"
+                  width={200}
+                  height={200}
+                  className="mb-4 opacity-90"
+                />
+                <h2 className="text-[15px] font-bold text-[#111111] mb-1">No announcements yet</h2>
+                <p className="text-[13px] text-[#6E6E73] max-w-sm">
+                  Updates and announcements from {community.name} will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4">
+                {initialAnnouncements.map((item) => (
+                  <article
+                    key={item.id}
+                    className="bg-white rounded-[20px] border border-[#E5E5EA] p-6"
+                  >
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-[16px] font-bold text-[#111111]">
+                          {item.title}
+                        </h3>
+                        {item.isPinned && (
+                          <span title="Pinned" aria-label="Pinned" className="inline-flex items-center text-[#9E9EA7] shrink-0">
+                            <Pin size={14} />
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[12px] text-[#9E9EA7]">
+                        {item.isEdited
+                          ? `Edited | ${formatAnnouncementTime(item.updatedAt || item.createdAt)}`
+                          : formatAnnouncementTime(item.createdAt)}
+                      </span>
+                    </div>
+                    <p className="mt-2.5 text-[14px] text-[#48484A] leading-relaxed whitespace-pre-line">
+                      {item.body}
+                    </p>
+                    {item.links && item.links.length > 0 && (
+                      <div className="mt-3.5 flex flex-wrap gap-2">
+                        {item.links.map((link, idx) => (
+                          <a
+                            key={idx}
+                            href={normalizeUrl(link)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E5E5EA] bg-[#FAFAFB] text-[12px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-colors max-w-xs"
+                          >
+                            <Link2 size={12} className="text-[#6E6E73] shrink-0" />
+                            <span className="truncate">{link.replace(/^https?:\/\/(www\.)?/i, "")}</span>
+                            <ArrowUpRight size={12} className="text-[#9E9EA7] shrink-0" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            ))}
 
           {activeSection === "events" &&
             (initialEvents.length === 0 ? (
@@ -510,6 +595,126 @@ export default function OrganisationPublicClient({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {initialEvents.map((ev) => (
                   <EventCard key={ev.id} event={mapToEventCard(ev)} />
+                ))}
+              </div>
+            ))}
+
+          {activeSection === "core-members" &&
+            (initialCoreMembers.length === 0 ? (
+              <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-12 text-center flex flex-col items-center justify-center">
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4"
+                  style={{ background: "linear-gradient(135deg, #F5F5F7 0%, #EBF2C2 100%)" }}
+                >
+                  <Users size={20} className="text-[#111111]" strokeWidth={1.6} />
+                </div>
+                <h2 className="text-[15px] font-bold text-[#111111] mb-1">
+                  No core members yet
+                </h2>
+                <p className="text-[13px] text-[#6E6E73] max-w-sm">
+                  Executive team members of {community.name} will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {initialCoreMembers.map((member) => (
+                  <article
+                    key={member.id}
+                    className="rounded-[16px] bg-white border border-[#E5E5EA] overflow-hidden flex flex-col"
+                  >
+                    {/* Banner */}
+                    <div className="relative h-24 sm:h-28 w-full bg-[#F5F5F7] overflow-hidden shrink-0">
+                      {member.bannerUrl ? (
+                        <img
+                          src={member.bannerUrl}
+                          alt={`${member.name} banner`}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="w-full h-full"
+                          style={{
+                            background:
+                              "linear-gradient(135deg, #F5F5F7 0%, #EFEFF4 55%, #EBF2C2 100%)",
+                          }}
+                        />
+                      )}
+                    </div>
+
+                    {/* Centered Profile Avatar */}
+                    <div className="px-5 -mt-10 mb-3 relative z-10 flex justify-center">
+                      <div className="w-20 h-20 rounded-full bg-white border-4 border-white ring-1 ring-[#E5E5EA] overflow-hidden flex items-center justify-center shrink-0">
+                        {member.avatarUrl ? (
+                          <img
+                            src={member.avatarUrl}
+                            alt={member.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={`https://api.dicebear.com/7.x/notionists/svg?seed=${member.userId}`}
+                            alt={member.name}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Centered Name, Role & Social Icons */}
+                    <div className="px-5 pb-6 text-center flex flex-col items-center">
+                      <h3 className="text-[16px] font-bold text-[#111111] leading-snug truncate max-w-full">
+                        {member.name}
+                      </h3>
+                      <p className="mt-1 text-[13px] font-medium text-[#6E6E73]">
+                        {member.role}
+                      </p>
+                      {member.bio?.trim() && (
+                        <p className="mt-2 text-[12px] text-[#6E6E73] leading-relaxed line-clamp-3">
+                          {member.bio}
+                        </p>
+                      )}
+                      <div className="mt-3.5 flex items-center justify-center gap-2">
+                        {member.linkedinUrl?.trim() ? (
+                          <a
+                            href={normalizeUrl(member.linkedinUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${member.name} LinkedIn`}
+                            className="w-8 h-8 rounded-full border border-[#E5E5EA] bg-white text-[#111111] hover:text-[#0A66C2] hover:border-[#0A66C2]/50 hover:bg-[#0A66C2]/10 transition-colors flex items-center justify-center"
+                          >
+                            <LinkedInSvg />
+                          </a>
+                        ) : (
+                          <span
+                            aria-disabled="true"
+                            title="LinkedIn not added"
+                            className="w-8 h-8 rounded-full border border-[#E5E5EA] bg-[#F5F5F7] text-[#9E9EA7] opacity-50 cursor-not-allowed flex items-center justify-center"
+                          >
+                            <LinkedInSvg />
+                          </span>
+                        )}
+                        {member.githubUrl?.trim() ? (
+                          <a
+                            href={normalizeUrl(member.githubUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${member.name} GitHub`}
+                            className="w-8 h-8 rounded-full border border-[#E5E5EA] bg-white text-[#111111] hover:border-[#111111] hover:bg-[#111111]/5 transition-colors flex items-center justify-center"
+                          >
+                            <BrandSvg path={siGithub.path} title="GitHub" />
+                          </a>
+                        ) : (
+                          <span
+                            aria-disabled="true"
+                            title="GitHub not added"
+                            className="w-8 h-8 rounded-full border border-[#E5E5EA] bg-[#F5F5F7] text-[#9E9EA7] opacity-50 cursor-not-allowed flex items-center justify-center"
+                          >
+                            <BrandSvg path={siGithub.path} title="GitHub" />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </article>
                 ))}
               </div>
             ))}

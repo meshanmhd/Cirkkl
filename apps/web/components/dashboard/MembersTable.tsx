@@ -317,6 +317,13 @@ export function MembersTable({ members: initialMembers, initialInvites = [] }: M
         activeRole === "All Roles" || (m.role?.toLowerCase() === activeRole.toLowerCase());
 
       return matchesSearch && matchesDept && matchesRole;
+    }).sort((a, b) => {
+      const aRole = (a.role || "member").toLowerCase();
+      const bRole = (b.role || "member").toLowerCase();
+      const aIsCore = aRole !== "member" && aRole !== "admin";
+      const bIsCore = bRole !== "member" && bRole !== "admin";
+      if (aIsCore !== bIsCore) return aIsCore ? -1 : 1;
+      return 0;
     });
   }, [members, search, activeDepartment, activeRole]);
 

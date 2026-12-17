@@ -61,7 +61,7 @@ export const UpdateProfileInputSchema = z.object({
   bannerUrl: z.string().nullable().optional(),
   linkedinUrl: z.string().url().optional().or(z.literal("")),
   githubUrl: z.string().url().optional().or(z.literal("")),
-  bio: z.string().max(500).optional(),
+  bio: z.string().max(160, "Short bio must be 160 characters or fewer").optional(),
 });
 export type UpdateProfileInput = z.infer<typeof UpdateProfileInputSchema>;
 

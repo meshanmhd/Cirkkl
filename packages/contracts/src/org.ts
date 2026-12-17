@@ -761,9 +761,83 @@ export const CommunityEventItemSchema = z.object({
 });
 export type CommunityEventItem = z.infer<typeof CommunityEventItemSchema>;
 
+function isValidAnnouncementLink(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  return /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/[^\s]*)?$/i.test(trimmed);
+}
+
+export const AnnouncementItemSchema = z.object({
+  id: z.string().uuid(),
+  orgId: z.string().uuid(),
+  title: z.string(),
+  body: z.string(),
+  links: z.array(z.string()).default([]),
+  isPinned: z.boolean().default(false),
+  isEdited: z.boolean().default(false),
+  createdAt: z.string(),
+  updatedAt: z.string().optional(),
+});
+export type AnnouncementItem = z.infer<typeof AnnouncementItemSchema>;
+
+export const CreateAnnouncementInputSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(80, "Title must be 80 characters or fewer"),
+  body: z.string().trim().min(1, "Description is required").max(500, "Description must be 500 characters or fewer"),
+  links: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .refine(isValidAnnouncementLink, "Please enter a valid URL (e.g. https://example.com)")
+    )
+    .max(2, "You can attach at most 2 links")
+    .default([]),
+  isPinned: z.boolean().default(false),
+});
+export type CreateAnnouncementInput = z.infer<typeof CreateAnnouncementInputSchema>;
+
+export const UpdateAnnouncementInputSchema = CreateAnnouncementInputSchema;
+export type UpdateAnnouncementInput = CreateAnnouncementInput;
+
+export const UpdateAnnouncementOutputSchema = z.object({
+  announcement: AnnouncementItemSchema,
+});
+export type UpdateAnnouncementOutput = z.infer<typeof UpdateAnnouncementOutputSchema>;
+
+export const ListAnnouncementsOutputSchema = z.object({
+  items: z.array(AnnouncementItemSchema),
+});
+export type ListAnnouncementsOutput = z.infer<typeof ListAnnouncementsOutputSchema>;
+
+export const CreateAnnouncementOutputSchema = z.object({
+  announcement: AnnouncementItemSchema,
+});
+export type CreateAnnouncementOutput = z.infer<typeof CreateAnnouncementOutputSchema>;
+
+export const DeleteAnnouncementOutputSchema = z.object({
+  success: z.boolean(),
+});
+export type DeleteAnnouncementOutput = z.infer<typeof DeleteAnnouncementOutputSchema>;
+
+export const CoreMemberItemSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  role: z.string(),
+  bio: z.string().nullable().optional(),
+  avatarUrl: z.string().nullable().optional(),
+  bannerUrl: z.string().nullable().optional(),
+  linkedinUrl: z.string().nullable().optional(),
+  githubUrl: z.string().nullable().optional(),
+});
+export type CoreMemberItem = z.infer<typeof CoreMemberItemSchema>;
+
 export const GetCommunityDetailOutputSchema = z.object({
   community: CommunityDetailSchema,
   events: z.array(CommunityEventItemSchema),
+  announcements: z.array(AnnouncementItemSchema).default([]),
+  coreMembers: z.array(CoreMemberItemSchema).default([]),
 });
 export type GetCommunityDetailOutput = z.infer<typeof GetCommunityDetailOutputSchema>;
 

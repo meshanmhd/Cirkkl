@@ -100,6 +100,7 @@ export const EventDetailSchema = EventSummarySchema.extend({
   ticketTypes: z.array(TicketTypeSchema).default([]),
   totalRegistrations: z.number().int().min(0).default(0),
   isFull: z.boolean().default(false),
+  organisationId: z.string().uuid().optional(),
 });
 export type EventDetail = z.infer<typeof EventDetailSchema>;
 

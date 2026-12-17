@@ -312,23 +312,50 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                     <div className="flex flex-wrap gap-10 items-center">
 
                       {/* Organizer */}
-                      <div className="flex items-center gap-4 p-2 pr-6 rounded-full bg-white border border-[#E5E5EA]">
-                        {event.organizerLogoUrl ? (
-                          <img
-                            src={event.organizerLogoUrl}
-                            alt={event.organizer || "Event Organizer"}
-                            className="w-12 h-12 rounded-full object-cover shrink-0 ring-2 ring-white bg-white"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center shrink-0 border border-[#E5E5EA]/50">
-                            <Users className="text-[#6E6E73]" size={20} />
+                      {event.organisationId ? (
+                        <Link
+                          href={`/organisations/${event.organisationId}`}
+                          className="group flex items-center gap-4 p-2 pr-6 rounded-full bg-white border border-[#E5E5EA] hover:border-[#C7C7CC] hover:bg-[#FAFAFB] transition-colors"
+                        >
+                          {event.organizerLogoUrl ? (
+                            <img
+                              src={event.organizerLogoUrl}
+                              alt={event.organizer || "Event Organizer"}
+                              className="w-12 h-12 rounded-full object-cover shrink-0 border border-[#E5E5EA] bg-white"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-full bg-[#FAFAFB] flex items-center justify-center shrink-0 border border-[#E5E5EA]">
+                              <Users className="text-[#6E6E73]" size={20} />
+                            </div>
+                          )}
+                          <div className="flex flex-col">
+                            <span className="font-bold text-[15px] text-[#111111] group-hover:underline">
+                              {event.organizer || "Campus Event Team"}
+                            </span>
+                            <span className="text-[13px] font-medium text-[#6E6E73]">Event Organizer</span>
                           </div>
-                        )}
-                        <div className="flex flex-col">
-                          <span className="font-bold text-[15px] text-[#111111]">{event.organizer || "Campus Event Team"}</span>
-                          <span className="text-[13px] font-medium text-[#6E6E73]">Event Organizer</span>
+                        </Link>
+                      ) : (
+                        <div className="flex items-center gap-4 p-2 pr-6 rounded-full bg-white border border-[#E5E5EA]">
+                          {event.organizerLogoUrl ? (
+                            <img
+                              src={event.organizerLogoUrl}
+                              alt={event.organizer || "Event Organizer"}
+                              className="w-12 h-12 rounded-full object-cover shrink-0 border border-[#E5E5EA] bg-white"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-full bg-[#FAFAFB] flex items-center justify-center shrink-0 border border-[#E5E5EA]">
+                              <Users className="text-[#6E6E73]" size={20} />
+                            </div>
+                          )}
+                          <div className="flex flex-col">
+                            <span className="font-bold text-[15px] text-[#111111]">
+                              {event.organizer || "Campus Event Team"}
+                            </span>
+                            <span className="text-[13px] font-medium text-[#6E6E73]">Event Organizer</span>
+                          </div>
                         </div>
-                      </div>
+                      )}
 
                       {/* Hosts */}
                       {eventHosts.map((host: any) => (

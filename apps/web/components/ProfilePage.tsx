@@ -297,22 +297,32 @@ function TextareaField({
   onChange,
   placeholder,
   required,
+  maxLength,
 }: {
   label: React.ReactNode;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   required?: boolean;
+  maxLength?: number;
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <label className="text-sm font-medium text-[#111111]">
-        {label} {required && <span className="text-red-500">*</span>}
-      </label>
+      <div className="flex items-center justify-between">
+        <label className="text-sm font-medium text-[#111111]">
+          {label} {required && <span className="text-red-500">*</span>}
+        </label>
+        {maxLength !== undefined && (
+          <span className="text-[11px] text-[#9E9EA7]">
+            {value.length}/{maxLength}
+          </span>
+        )}
+      </div>
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
+        maxLength={maxLength}
         required={required}
         rows={3}
         className="px-4 py-3 rounded-xl border border-[#E5E5EA] bg-transparent text-sm text-[#111111] placeholder:text-muted-foreground focus:outline-none focus:border-[#9E9EA7] transition-colors resize-none"
@@ -502,6 +512,11 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
       scrollToModalField("basic", "full_name");
       return;
     }
+    if (!draft.bio?.trim()) {
+      setModalError("Short Bio is required.");
+      scrollToModalField("basic", "bio");
+      return;
+    }
     if (!draft.date_of_birth?.trim()) {
       setModalError("Date of Birth is required.");
       scrollToModalField("basic", "date_of_birth");
@@ -615,7 +630,10 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
         academicYear: draft.semester,
         phoneNumber: draft.phone,
         gender: draft.gender,
-        dateOfBirth: draft.date_of_birth,
+        dateOfBirth: (() => {
+          const parsed = parseDobDate(draft.date_of_birth);
+          return parsed ? format(parsed, "yyyy-MM-dd") : draft.date_of_birth;
+        })(),
         country: draft.country,
         state: draft.state,
         city: draft.city,
@@ -788,8 +806,13 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
               <p className="text-[15px] font-bold text-[#111111] truncate">
                 {profile.full_name || "Your Name"}
               </p>
+              {profile.bio?.trim() && (
+                <p className="text-[12px] text-[#6E6E73] mt-1 line-clamp-2 leading-relaxed">
+                  {profile.bio}
+                </p>
+              )}
               {identityLine && (
-                <p className="text-[12px] text-[#6E6E73] mt-0.5 truncate">{identityLine}</p>
+                <p className="text-[12px] text-[#6E6E73] mt-1.5 truncate">{identityLine}</p>
               )}
               {location && (
                 <p className="text-[11px] text-[#9E9EA7] mt-2 flex items-center gap-1 truncate">
@@ -1173,16 +1196,16 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
                         placeholder="Your full name"
                       />
                     </div>
-                    <TextareaField
-                      label={
-                        <span>
-                          Short Bio <span className="text-[#9E9EA7] font-normal">(Optional)</span>
-                        </span>
-                      }
-                      value={draft.bio}
-                      onChange={(v) => setDraft((d) => ({ ...d, bio: v }))}
-                      placeholder="A short sentence about yourself..."
-                    />
+                    <div ref={(el) => { modalFieldRefs.current.bio = el; }}>
+                      <TextareaField
+                        label="Short Bio"
+                        required
+                        maxLength={160}
+                        value={draft.bio}
+                        onChange={(v) => setDraft((d) => ({ ...d, bio: v }))}
+                        placeholder="A short sentence about yourself..."
+                      />
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div ref={(el) => { modalFieldRefs.current.date_of_birth = el; }} className="flex flex-col gap-2">
                         <label className="text-sm font-medium text-[#111111]">
