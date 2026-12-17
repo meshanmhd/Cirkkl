@@ -20,6 +20,9 @@ import {
   CreateEventOutputSchema,
   CreateEventRoleOutput,
   CreateEventRoleOutputSchema,
+  CreateOrgRoleInput,
+  CreateOrgRoleOutput,
+  CreateOrgRoleOutputSchema,
   CreatePaymentInput,
   CreatePaymentOutput,
   CreatePaymentOutputSchema,
@@ -29,12 +32,16 @@ import {
   DeclineTeamInviteOutputSchema,
   DeleteAnnouncementOutput,
   DeleteAnnouncementOutputSchema,
+  DeleteCommunityOutput,
+  DeleteCommunityOutputSchema,
   DeleteEventOutput,
   DeleteEventOutputSchema,
   DeleteEventRoleOutput,
   DeleteEventRoleOutputSchema,
   DeleteNotificationOutput,
   DeleteNotificationOutputSchema,
+  DeleteOrgRoleOutput,
+  DeleteOrgRoleOutputSchema,
   EventRoleMember,
   EventStatus,
   GetCommunityDetailOutput,
@@ -51,6 +58,8 @@ import {
   GetOrgAboutOutputSchema,
   GetOrgEventRegistrationsOutput,
   GetOrgEventRegistrationsOutputSchema,
+  GetOrgSettingsOutput,
+  GetOrgSettingsOutputSchema,
   GetProfileOutput,
   GetProfileOutputSchema,
   InviteOrgMemberInput,
@@ -78,8 +87,14 @@ import {
   ListOrgEventsInput,
   ListOrgEventsOutput,
   ListOrgEventsOutputSchema,
+  ListOrgActivityLogsOutput,
+  ListOrgActivityLogsOutputSchema,
+  ListOrgJoinRequestsOutput,
+  ListOrgJoinRequestsOutputSchema,
   ListOrgMemberInvitesOutput,
   ListOrgMemberInvitesOutputSchema,
+  ListOrgRolesOutput,
+  ListOrgRolesOutputSchema,
   ListAnnouncementsOutput,
   ListAnnouncementsOutputSchema,
   LoginInput,
@@ -106,9 +121,14 @@ import {
   MyTicketsOutputSchema,
   NotificationItem,
   OrgAbout,
+  OrgActivityLogItem,
   OrgEventRegistrationItem,
+  OrgJoinRequestItem,
   OrgMemberInviteItem,
   OrgMemberItem,
+  OrgPermission,
+  OrgRoleItem,
+  OrgSettings,
   RefreshOutput,
   RefreshOutputSchema,
   RegisterForEventInput,
@@ -124,6 +144,8 @@ import {
   RequestUploadOutputSchema,
   ResendOrgOtpOutput,
   ResendOrgOtpOutputSchema,
+  ReviewOrgJoinRequestOutput,
+  ReviewOrgJoinRequestOutputSchema,
   ScanAttendanceOutput,
   ScanAttendanceOutputSchema,
   SignupInput,
@@ -131,6 +153,8 @@ import {
   SignupOutputSchema,
   ToggleAttendanceOutput,
   ToggleAttendanceOutputSchema,
+  ToggleDisableCommunityOutput,
+  ToggleDisableCommunityOutputSchema,
   UnreadNotificationsCountOutput,
   UnreadNotificationsCountOutputSchema,
   UpdateAnnouncementInput,
@@ -148,6 +172,12 @@ import {
   UpdateOrgAboutInput,
   UpdateOrgAboutOutput,
   UpdateOrgAboutOutputSchema,
+  UpdateOrgRoleInput,
+  UpdateOrgRoleOutput,
+  UpdateOrgRoleOutputSchema,
+  UpdateOrgSettingsInput,
+  UpdateOrgSettingsOutput,
+  UpdateOrgSettingsOutputSchema,
   UpdateProfileInput,
   UpdateProfileOutput,
   UpdateProfileOutputSchema,
@@ -159,9 +189,15 @@ import { ACCESS_TOKEN_COOKIE } from "@/lib/auth/cookies";
 export type {
   NotificationItem,
   OrgAbout,
+  OrgActivityLogItem,
   OrgEventRegistrationItem,
+  OrgJoinRequestItem,
   OrgMemberItem,
   OrgMemberInviteItem,
+  OrgPermission,
+  OrgRoleItem,
+  OrgSettings,
+  UpdateOrgSettingsInput,
   MemberInviteCandidate,
   EventRoleMember,
   ManagedEventItem,
@@ -958,6 +994,125 @@ export const api = {
         path,
         { method: "DELETE" },
         DeleteAnnouncementOutputSchema
+      );
+    },
+    getSettings: async (): Promise<GetOrgSettingsOutput> => {
+      return request<GetOrgSettingsOutput>(
+        "/api/v1/org/settings",
+        { method: "GET" },
+        GetOrgSettingsOutputSchema
+      );
+    },
+    updateSettings: async (body: UpdateOrgSettingsInput): Promise<UpdateOrgSettingsOutput> => {
+      return request<UpdateOrgSettingsOutput>(
+        "/api/v1/org/settings",
+        {
+          method: "PUT",
+          body: JSON.stringify(body),
+        },
+        UpdateOrgSettingsOutputSchema
+      );
+    },
+    listJoinRequests: async (
+      status: "all" | "pending" | "approved" | "rejected" = "all"
+    ): Promise<ListOrgJoinRequestsOutput> => {
+      return request<ListOrgJoinRequestsOutput>(
+        `/api/v1/org/join-requests?status=${encodeURIComponent(status)}`,
+        { method: "GET" },
+        ListOrgJoinRequestsOutputSchema
+      );
+    },
+    approveJoinRequest: async (requestId: string): Promise<ReviewOrgJoinRequestOutput> => {
+      return request<ReviewOrgJoinRequestOutput>(
+        `/api/v1/org/join-requests/${encodeURIComponent(requestId)}/approve`,
+        { method: "POST" },
+        ReviewOrgJoinRequestOutputSchema
+      );
+    },
+    rejectJoinRequest: async (requestId: string): Promise<ReviewOrgJoinRequestOutput> => {
+      return request<ReviewOrgJoinRequestOutput>(
+        `/api/v1/org/join-requests/${encodeURIComponent(requestId)}/reject`,
+        { method: "POST" },
+        ReviewOrgJoinRequestOutputSchema
+      );
+    },
+    listRoles: async (): Promise<ListOrgRolesOutput> => {
+      return request<ListOrgRolesOutput>(
+        "/api/v1/org/roles",
+        { method: "GET" },
+        ListOrgRolesOutputSchema
+      );
+    },
+    createRole: async (body: CreateOrgRoleInput): Promise<CreateOrgRoleOutput> => {
+      return request<CreateOrgRoleOutput>(
+        "/api/v1/org/roles",
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+        CreateOrgRoleOutputSchema
+      );
+    },
+    updateRole: async (roleId: string, body: UpdateOrgRoleInput): Promise<UpdateOrgRoleOutput> => {
+      return request<UpdateOrgRoleOutput>(
+        `/api/v1/org/roles/${encodeURIComponent(roleId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        },
+        UpdateOrgRoleOutputSchema
+      );
+    },
+    deleteRole: async (roleId: string): Promise<DeleteOrgRoleOutput> => {
+      return request<DeleteOrgRoleOutput>(
+        `/api/v1/org/roles/${encodeURIComponent(roleId)}`,
+        { method: "DELETE" },
+        DeleteOrgRoleOutputSchema
+      );
+    },
+    listActivityLogs: async (params?: {
+      action?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }): Promise<ListOrgActivityLogsOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.action && params.action !== "all") searchParams.set("action", params.action);
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.page) searchParams.set("page", String(params.page));
+      if (params?.limit) searchParams.set("limit", String(params.limit));
+      const query = searchParams.toString();
+      return request<ListOrgActivityLogsOutput>(
+        `/api/v1/org/activity-logs${query ? `?${query}` : ""}`,
+        { method: "GET" },
+        ListOrgActivityLogsOutputSchema
+      );
+    },
+    disableCommunity: async (): Promise<ToggleDisableCommunityOutput> => {
+      return request<ToggleDisableCommunityOutput>(
+        "/api/v1/org/disable",
+        { method: "POST" },
+        ToggleDisableCommunityOutputSchema
+      );
+    },
+    enableCommunity: async (): Promise<ToggleDisableCommunityOutput> => {
+      return request<ToggleDisableCommunityOutput>(
+        "/api/v1/org/enable",
+        { method: "POST" },
+        ToggleDisableCommunityOutputSchema
+      );
+    },
+    deleteCommunity: async (
+      confirmName: string,
+      confirmPhrase: string
+    ): Promise<DeleteCommunityOutput> => {
+      return request<DeleteCommunityOutput>(
+        "/api/v1/org/community",
+        {
+          method: "DELETE",
+          body: JSON.stringify({ confirmName, confirmPhrase }),
+        },
+        DeleteCommunityOutputSchema
       );
     },
   },

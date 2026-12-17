@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Building2, Calendar, Users } from "lucide-react";
+import { Building2, Calendar, Lock, Users } from "lucide-react";
 import type { PublicCommunityItem } from "@cirkkl/contracts";
 
 interface CommunityCardProps {
@@ -44,11 +44,19 @@ export default function CommunityCard({ community }: CommunityCardProps) {
             )}
           </div>
 
-          {community.category && (
-            <span className="mt-11 px-2.5 py-0.5 rounded-md border border-[#E5E5EA] bg-white text-[11px] font-medium text-[#6E6E73] whitespace-nowrap">
-              {community.category}
-            </span>
-          )}
+          <div className="mt-11 flex items-center gap-1.5">
+            {community.visibility === "private" && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#E5E5EA] bg-[#F5F5F7] text-[11px] font-medium text-[#111111] whitespace-nowrap">
+                <Lock size={10} />
+                Private
+              </span>
+            )}
+            {community.category && (
+              <span className="px-2.5 py-0.5 rounded-md border border-[#E5E5EA] bg-white text-[11px] font-medium text-[#6E6E73] whitespace-nowrap">
+                {community.category}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Details */}

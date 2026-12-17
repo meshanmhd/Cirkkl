@@ -2,14 +2,92 @@ import { timingSafeEqual } from "crypto";
 import { Kysely, sql } from "kysely";
 import { Database } from "./database";
 import { OrganisationRepo, VerifyOtpResult } from "../../ports/repositories";
-import { Organisation, OrgStatus } from "../../ports/domain";
+import {
+  OrgActivityLog,
+  OrgJoinRequest,
+  OrgJoinRequestStatus,
+  OrgRole,
+  Organisation,
+  OrgStatus,
+  PaginatedResult,
+  PaginationOptions,
+} from "../../ports/domain";
+import { ORG_PERMISSION_KEYS } from "@cirkkl/contracts";
 import { decryptOtp, verifyLegacyHmac } from "../../crypto";
 
 export class KyselyOrganisationRepo implements OrganisationRepo {
   private schemaEnsured: Promise<void> | null = null;
   private announcementsSchemaEnsured: Promise<void> | null = null;
+  private settingsSchemaEnsured: Promise<void> | null = null;
 
-  constructor(private readonly db: Kysely<Database>) {}
+  constructor(private readonly db: Kysely<Database>) { }
+
+  private ensureSettingsSchema(): Promise<void> {
+    if (!this.settingsSchemaEnsured) {
+      this.settingsSchemaEnsured = (async () => {
+        try {
+          await sql`
+            ALTER TABLE organisations
+              ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public',
+              ADD COLUMN IF NOT EXISTS hidden_from_discovery boolean NOT NULL DEFAULT false,
+              ADD COLUMN IF NOT EXISTS is_disabled boolean NOT NULL DEFAULT false,
+              ADD COLUMN IF NOT EXISTS disabled_at timestamptz,
+              ADD COLUMN IF NOT EXISTS joining_method text NOT NULL DEFAULT 'direct',
+              ADD COLUMN IF NOT EXISTS registrations_enabled boolean NOT NULL DEFAULT true,
+              ADD COLUMN IF NOT EXISTS join_requests_enabled boolean NOT NULL DEFAULT true,
+              ADD COLUMN IF NOT EXISTS join_request_approval_mode text NOT NULL DEFAULT 'manual',
+              ADD COLUMN IF NOT EXISTS default_role text NOT NULL DEFAULT 'member',
+              ADD COLUMN IF NOT EXISTS settings_updated_at timestamptz NOT NULL DEFAULT now()
+          `.execute(this.db);
+          await sql`
+            CREATE TABLE IF NOT EXISTS org_join_requests (
+              id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+              org_id uuid NOT NULL REFERENCES organisations(id) ON DELETE CASCADE,
+              user_id uuid NOT NULL,
+              status text NOT NULL DEFAULT 'pending',
+              reviewer_id uuid,
+              reviewed_at timestamptz,
+              created_at timestamptz NOT NULL DEFAULT now(),
+              updated_at timestamptz NOT NULL DEFAULT now()
+            )
+          `.execute(this.db);
+          await sql`
+            CREATE TABLE IF NOT EXISTS org_roles (
+              id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+              org_id uuid NOT NULL REFERENCES organisations(id) ON DELETE CASCADE,
+              name text NOT NULL,
+              slug text NOT NULL,
+              description text,
+              color text NOT NULL DEFAULT '#6E6E73',
+              is_system boolean NOT NULL DEFAULT false,
+              permissions jsonb NOT NULL DEFAULT '[]'::jsonb,
+              created_at timestamptz NOT NULL DEFAULT now(),
+              updated_at timestamptz NOT NULL DEFAULT now(),
+              UNIQUE(org_id, slug)
+            )
+          `.execute(this.db);
+          await sql`
+            CREATE TABLE IF NOT EXISTS org_activity_logs (
+              id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+              org_id uuid NOT NULL REFERENCES organisations(id) ON DELETE CASCADE,
+              actor_user_id uuid,
+              actor_name text,
+              actor_email text,
+              action text NOT NULL,
+              target_type text,
+              target_id text,
+              summary text NOT NULL,
+              metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+              created_at timestamptz NOT NULL DEFAULT now()
+            )
+          `.execute(this.db);
+        } catch {
+          // Ignore if DB user lacks DDL or tables already exist
+        }
+      })();
+    }
+    return this.settingsSchemaEnsured;
+  }
 
   private ensureAnnouncementsSchema(): Promise<void> {
     if (!this.announcementsSchemaEnsured) {
@@ -71,6 +149,19 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     return this.schemaEnsured;
   }
 
+  private parseJsonArray(raw: unknown): string[] {
+    if (Array.isArray(raw)) return raw.filter((v): v is string => typeof v === "string");
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+
   private mapRow(row: any): Organisation {
     return {
       id: row.id,
@@ -99,12 +190,22 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       githubUrl: row.github_url ?? null,
       mission: row.mission ?? null,
       vision: row.vision ?? null,
+      visibility: row.visibility === "private" ? "private" : "public",
+      hiddenFromDiscovery: Boolean(row.hidden_from_discovery),
+      isDisabled: Boolean(row.is_disabled),
+      disabledAt: row.disabled_at ? new Date(row.disabled_at) : null,
+      joiningMethod: row.joining_method === "request" ? "request" : "direct",
+      registrationsEnabled: row.registrations_enabled !== false,
+      joinRequestsEnabled: row.join_requests_enabled !== false,
+      joinRequestApprovalMode: row.join_request_approval_mode === "auto" ? "auto" : "manual",
+      defaultRole: row.default_role || "member",
+      settingsUpdatedAt: row.settings_updated_at ? new Date(row.settings_updated_at) : new Date(row.created_at),
       createdAt: new Date(row.created_at),
     };
   }
 
   async findById(id: string): Promise<Organisation | null> {
-    await this.ensureAboutSchema();
+    await Promise.all([this.ensureAboutSchema(), this.ensureSettingsSchema()]);
     const row = await this.db.selectFrom("organisations").selectAll().where("id", "=", id).executeTakeFirst();
     console.log(`[OrgRepo] findById(${id}):`, row ? "FOUND" : "NOT FOUND");
     return row ? this.mapRow(row) : null;
@@ -225,14 +326,16 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     hasNextPage: boolean;
     hasPreviousPage: boolean;
   }> {
-    await this.ensureAboutSchema();
+    await Promise.all([this.ensureAboutSchema(), this.ensureSettingsSchema()]);
     const page = filters?.page ?? 1;
     const limit = filters?.limit ?? 24;
 
     let query = this.db
       .selectFrom("organisations")
       .selectAll()
-      .where("is_approved", "=", true);
+      .where("is_approved", "=", true)
+      .where("hidden_from_discovery", "=", false)
+      .where("is_disabled", "=", false);
 
     if (filters?.category && filters.category.toLowerCase() !== "all") {
       query = query.where(sql`lower(category)`, "=", filters.category.toLowerCase());
@@ -408,7 +511,7 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
   }
 
   async update(id: string, data: Partial<Organisation>): Promise<Organisation> {
-    await this.ensureAboutSchema();
+    await Promise.all([this.ensureAboutSchema(), this.ensureSettingsSchema()]);
     const values: Record<string, unknown> = {};
     if (data.name !== undefined) values.name = data.name;
     if (data.email !== undefined) values.email = data.email;
@@ -434,6 +537,16 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
     if (data.githubUrl !== undefined) values.github_url = data.githubUrl;
     if (data.mission !== undefined) values.mission = data.mission;
     if (data.vision !== undefined) values.vision = data.vision;
+    if (data.visibility !== undefined) values.visibility = data.visibility;
+    if (data.hiddenFromDiscovery !== undefined) values.hidden_from_discovery = data.hiddenFromDiscovery;
+    if (data.isDisabled !== undefined) values.is_disabled = data.isDisabled;
+    if (data.disabledAt !== undefined) values.disabled_at = data.disabledAt;
+    if (data.joiningMethod !== undefined) values.joining_method = data.joiningMethod;
+    if (data.registrationsEnabled !== undefined) values.registrations_enabled = data.registrationsEnabled;
+    if (data.joinRequestsEnabled !== undefined) values.join_requests_enabled = data.joinRequestsEnabled;
+    if (data.joinRequestApprovalMode !== undefined) values.join_request_approval_mode = data.joinRequestApprovalMode;
+    if (data.defaultRole !== undefined) values.default_role = data.defaultRole;
+    if (data.settingsUpdatedAt !== undefined) values.settings_updated_at = data.settingsUpdatedAt;
 
     if (Object.keys(values).length > 0) {
       await this.db.updateTable("organisations").set(values).where("id", "=", id).execute();
@@ -631,5 +744,459 @@ export class KyselyOrganisationRepo implements OrganisationRepo {
       .where("id", "=", announcementId)
       .where("org_id", "=", orgId)
       .execute();
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.ensureSettingsSchema();
+    await this.db.deleteFrom("organisations").where("id", "=", id).execute();
+  }
+
+  private mapJoinRequestRow(row: any): OrgJoinRequest {
+    return {
+      id: row.id,
+      orgId: row.org_id,
+      userId: row.user_id,
+      status: (row.status || "pending") as OrgJoinRequestStatus,
+      reviewerId: row.reviewer_id ?? null,
+      reviewedAt: row.reviewed_at ? new Date(row.reviewed_at) : null,
+      createdAt: new Date(row.created_at),
+      updatedAt: new Date(row.updated_at),
+    };
+  }
+
+  async listJoinRequests(orgId: string, status?: OrgJoinRequestStatus | "all"): Promise<OrgJoinRequest[]> {
+    await this.ensureSettingsSchema();
+    let query = this.db
+      .selectFrom("org_join_requests")
+      .selectAll()
+      .where("org_id", "=", orgId);
+
+    if (status && status !== "all") {
+      query = query.where("status", "=", status);
+    }
+
+    const rows = await query.orderBy("created_at", "desc").execute();
+    return rows.map((r) => this.mapJoinRequestRow(r));
+  }
+
+  async findJoinRequestById(orgId: string, requestId: string): Promise<OrgJoinRequest | null> {
+    await this.ensureSettingsSchema();
+    const row = await this.db
+      .selectFrom("org_join_requests")
+      .selectAll()
+      .where("id", "=", requestId)
+      .where("org_id", "=", orgId)
+      .executeTakeFirst();
+    return row ? this.mapJoinRequestRow(row) : null;
+  }
+
+  async findPendingJoinRequest(orgId: string, userId: string): Promise<OrgJoinRequest | null> {
+    await this.ensureSettingsSchema();
+    const row = await this.db
+      .selectFrom("org_join_requests")
+      .selectAll()
+      .where("org_id", "=", orgId)
+      .where("user_id", "=", userId)
+      .where("status", "=", "pending")
+      .executeTakeFirst();
+    return row ? this.mapJoinRequestRow(row) : null;
+  }
+
+  async findLatestJoinRequest(orgId: string, userId: string): Promise<OrgJoinRequest | null> {
+    await this.ensureSettingsSchema();
+    const row = await this.db
+      .selectFrom("org_join_requests")
+      .selectAll()
+      .where("org_id", "=", orgId)
+      .where("user_id", "=", userId)
+      .orderBy("created_at", "desc")
+      .executeTakeFirst();
+    return row ? this.mapJoinRequestRow(row) : null;
+  }
+
+  async createJoinRequest(data: {
+    orgId: string;
+    userId: string;
+    status: OrgJoinRequestStatus;
+    reviewerId?: string | null;
+    reviewedAt?: Date | null;
+  }): Promise<OrgJoinRequest> {
+    await this.ensureSettingsSchema();
+    const id = crypto.randomUUID();
+    const now = new Date();
+    await this.db
+      .insertInto("org_join_requests")
+      .values({
+        id,
+        org_id: data.orgId,
+        user_id: data.userId,
+        status: data.status,
+        reviewer_id: data.reviewerId ?? null,
+        reviewed_at: data.reviewedAt ?? null,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+
+    const row = await this.db
+      .selectFrom("org_join_requests")
+      .selectAll()
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    return this.mapJoinRequestRow(row);
+  }
+
+  async updateJoinRequest(
+    orgId: string,
+    requestId: string,
+    data: { status: OrgJoinRequestStatus; reviewerId?: string | null; reviewedAt?: Date | null }
+  ): Promise<OrgJoinRequest | null> {
+    await this.ensureSettingsSchema();
+    await this.db
+      .updateTable("org_join_requests")
+      .set({
+        status: data.status,
+        reviewer_id: data.reviewerId ?? null,
+        reviewed_at: data.reviewedAt ?? null,
+        updated_at: new Date(),
+      })
+      .where("id", "=", requestId)
+      .where("org_id", "=", orgId)
+      .execute();
+
+    return this.findJoinRequestById(orgId, requestId);
+  }
+
+  private mapRoleRow(row: any, memberCount = 0): OrgRole {
+    return {
+      id: row.id,
+      orgId: row.org_id,
+      name: row.name,
+      slug: row.slug,
+      description: row.description ?? null,
+      color: row.color || "#6E6E73",
+      isSystem: Boolean(row.is_system),
+      permissions: this.parseJsonArray(row.permissions),
+      memberCount,
+      createdAt: new Date(row.created_at),
+      updatedAt: new Date(row.updated_at),
+    };
+  }
+
+  private async seedDefaultRoles(orgId: string): Promise<void> {
+    const defaults = [
+      {
+        name: "Owner",
+        slug: "owner",
+        description: "Community owner with full, irrevocable administrative control.",
+        color: "#111111",
+        is_system: true,
+        permissions: [...ORG_PERMISSION_KEYS],
+      },
+      {
+        name: "CEO",
+        slug: "ceo",
+        description: "Full administrative access across community settings, members, events, and logs.",
+        color: "#0F172A",
+        is_system: true,
+        permissions: [...ORG_PERMISSION_KEYS],
+      },
+      {
+        name: "Lead",
+        slug: "lead",
+        description: "Can create and manage events, announcements, registrations, and join requests.",
+        color: "#2563EB",
+        is_system: true,
+        permissions: [
+          "events.view",
+          "events.create",
+          "events.edit",
+          "events.manage_registrations",
+          "events.scan_attendance",
+          "announcements.view",
+          "announcements.create",
+          "announcements.edit",
+          "members.view",
+          "community.manage_join_requests",
+        ],
+      },
+      {
+        name: "Co-Lead",
+        slug: "co-lead",
+        description: "Assists leads with event operations, attendance scanning, and announcements.",
+        color: "#7C3AED",
+        is_system: true,
+        permissions: [
+          "events.view",
+          "events.create",
+          "events.edit",
+          "events.manage_registrations",
+          "events.scan_attendance",
+          "announcements.view",
+          "announcements.create",
+          "members.view",
+        ],
+      },
+      {
+        name: "Member",
+        slug: "member",
+        description: "Standard community member with view access to events and announcements.",
+        color: "#6E6E73",
+        is_system: true,
+        permissions: ["events.view", "announcements.view", "members.view"],
+      },
+    ];
+
+    const now = new Date();
+    for (const def of defaults) {
+      await this.db
+        .insertInto("org_roles")
+        .values({
+          id: crypto.randomUUID(),
+          org_id: orgId,
+          name: def.name,
+          slug: def.slug,
+          description: def.description,
+          color: def.color,
+          is_system: def.is_system,
+          permissions: JSON.stringify(def.permissions),
+          created_at: now,
+          updated_at: now,
+        })
+        .onConflict((oc) => oc.columns(["org_id", "slug"]).doNothing())
+        .execute();
+    }
+  }
+
+  private async getRoleMemberCounts(orgId: string): Promise<Map<string, number>> {
+    const counts = await this.db
+      .selectFrom("members")
+      .select([sql<string>`lower(role::text)`.as("role_slug"), sql<number>`count(*)`.as("count")])
+      .where("org_id", "=", orgId)
+      .groupBy(sql`lower(role::text)`)
+      .execute();
+    const map = new Map<string, number>();
+    for (const row of counts) {
+      if (row.role_slug) {
+        map.set(row.role_slug, Number(row.count ?? 0));
+      }
+    }
+    return map;
+  }
+
+  async listRoles(orgId: string): Promise<OrgRole[]> {
+    await this.ensureSettingsSchema();
+    let rows = await this.db
+      .selectFrom("org_roles")
+      .selectAll()
+      .where("org_id", "=", orgId)
+      .orderBy("is_system", "desc")
+      .orderBy("created_at", "asc")
+      .execute();
+
+    if (rows.length === 0) {
+      await this.seedDefaultRoles(orgId);
+      rows = await this.db
+        .selectFrom("org_roles")
+        .selectAll()
+        .where("org_id", "=", orgId)
+        .orderBy("is_system", "desc")
+        .orderBy("created_at", "asc")
+        .execute();
+    }
+
+    const counts = await this.getRoleMemberCounts(orgId);
+    return rows.map((row) => this.mapRoleRow(row, counts.get(String(row.slug).toLowerCase()) ?? 0));
+  }
+
+  async findRoleById(orgId: string, roleId: string): Promise<OrgRole | null> {
+    await this.ensureSettingsSchema();
+    const row = await this.db
+      .selectFrom("org_roles")
+      .selectAll()
+      .where("id", "=", roleId)
+      .where("org_id", "=", orgId)
+      .executeTakeFirst();
+    if (!row) return null;
+    const counts = await this.getRoleMemberCounts(orgId);
+    return this.mapRoleRow(row, counts.get(String(row.slug).toLowerCase()) ?? 0);
+  }
+
+  async findRoleBySlug(orgId: string, slug: string): Promise<OrgRole | null> {
+    await this.ensureSettingsSchema();
+    await this.listRoles(orgId);
+    const row = await this.db
+      .selectFrom("org_roles")
+      .selectAll()
+      .where("org_id", "=", orgId)
+      .where(sql`lower(slug)`, "=", slug.toLowerCase())
+      .executeTakeFirst();
+    if (!row) return null;
+    const counts = await this.getRoleMemberCounts(orgId);
+    return this.mapRoleRow(row, counts.get(String(row.slug).toLowerCase()) ?? 0);
+  }
+
+  async createRole(
+    orgId: string,
+    data: { name: string; slug: string; description?: string | null; color?: string; permissions: string[] }
+  ): Promise<OrgRole> {
+    await this.ensureSettingsSchema();
+    const id = crypto.randomUUID();
+    const now = new Date();
+    await this.db
+      .insertInto("org_roles")
+      .values({
+        id,
+        org_id: orgId,
+        name: data.name,
+        slug: data.slug,
+        description: data.description ?? null,
+        color: data.color || "#6E6E73",
+        is_system: false,
+        permissions: JSON.stringify(data.permissions),
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+
+    const created = await this.findRoleById(orgId, id);
+    if (!created) throw new Error("Failed to retrieve created role");
+    return created;
+  }
+
+  async updateRole(
+    orgId: string,
+    roleId: string,
+    data: { name?: string; slug?: string; description?: string | null; color?: string; permissions?: string[] }
+  ): Promise<OrgRole | null> {
+    await this.ensureSettingsSchema();
+    const values: Record<string, unknown> = { updated_at: new Date() };
+    if (data.name !== undefined) values.name = data.name;
+    if (data.slug !== undefined) values.slug = data.slug;
+    if (data.description !== undefined) values.description = data.description;
+    if (data.color !== undefined) values.color = data.color;
+    if (data.permissions !== undefined) values.permissions = JSON.stringify(data.permissions);
+
+    await this.db
+      .updateTable("org_roles")
+      .set(values)
+      .where("id", "=", roleId)
+      .where("org_id", "=", orgId)
+      .execute();
+
+    return this.findRoleById(orgId, roleId);
+  }
+
+  async deleteRole(orgId: string, roleId: string): Promise<void> {
+    await this.ensureSettingsSchema();
+    await this.db
+      .deleteFrom("org_roles")
+      .where("id", "=", roleId)
+      .where("org_id", "=", orgId)
+      .where("is_system", "=", false)
+      .execute();
+  }
+
+  private mapActivityLogRow(row: any): OrgActivityLog {
+    let metadata: Record<string, unknown> = {};
+    if (row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)) {
+      metadata = row.metadata;
+    } else if (typeof row.metadata === "string") {
+      try {
+        const parsed = JSON.parse(row.metadata);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) metadata = parsed;
+      } catch { }
+    }
+
+    return {
+      id: row.id,
+      orgId: row.org_id,
+      actorUserId: row.actor_user_id ?? null,
+      actorName: row.actor_name ?? null,
+      actorEmail: row.actor_email ?? null,
+      action: row.action,
+      targetType: row.target_type ?? null,
+      targetId: row.target_id ?? null,
+      summary: row.summary,
+      metadata,
+      createdAt: new Date(row.created_at),
+    };
+  }
+
+  async listActivityLogs(
+    orgId: string,
+    filters?: { action?: string; search?: string },
+    pagination?: PaginationOptions
+  ): Promise<PaginatedResult<OrgActivityLog>> {
+    await this.ensureSettingsSchema();
+    const page = pagination?.page ?? 1;
+    const limit = pagination?.limit ?? 20;
+    const offset = (page - 1) * limit;
+
+    let query = this.db
+      .selectFrom("org_activity_logs")
+      .selectAll()
+      .where("org_id", "=", orgId);
+
+    if (filters?.action && filters.action !== "all") {
+      query = query.where("action", "=", filters.action);
+    }
+
+    if (filters?.search && filters.search.trim()) {
+      const q = `%${filters.search.trim().toLowerCase()}%`;
+      query = query.where((eb) =>
+        eb.or([
+          eb(sql`lower(summary)`, "like", q),
+          eb(sql`lower(coalesce(actor_name, ''))`, "like", q),
+          eb(sql`lower(coalesce(actor_email, ''))`, "like", q),
+          eb(sql`lower(action)`, "like", q),
+        ])
+      );
+    }
+
+    const allRows = await query.orderBy("created_at", "desc").execute();
+    const total = allRows.length;
+    const totalPages = Math.ceil(total / limit);
+    const sliced = allRows.slice(offset, offset + limit);
+
+    return {
+      items: sliced.map((r) => this.mapActivityLogRow(r)),
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    };
+  }
+
+  async createActivityLog(data: Omit<OrgActivityLog, "id" | "createdAt">): Promise<OrgActivityLog> {
+    await this.ensureSettingsSchema();
+    const id = crypto.randomUUID();
+    const now = new Date();
+    await this.db
+      .insertInto("org_activity_logs")
+      .values({
+        id,
+        org_id: data.orgId,
+        actor_user_id: data.actorUserId ?? null,
+        actor_name: data.actorName ?? null,
+        actor_email: data.actorEmail ?? null,
+        action: data.action,
+        target_type: data.targetType ?? null,
+        target_id: data.targetId ?? null,
+        summary: data.summary,
+        metadata: JSON.stringify(data.metadata ?? {}),
+        created_at: now,
+      })
+      .execute();
+
+    const row = await this.db
+      .selectFrom("org_activity_logs")
+      .selectAll()
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+
+    return this.mapActivityLogRow(row);
   }
 }

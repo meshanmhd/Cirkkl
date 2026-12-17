@@ -7,8 +7,12 @@ import {
   MerchantSettings,
   Notification,
   NotificationType,
+  OrgActivityLog,
+  OrgJoinRequest,
+  OrgJoinRequestStatus,
   OrgMemberInvite,
   OrgMemberInviteStatus,
+  OrgRole,
   Organisation,
   PaginatedResult,
   PaginationOptions,
@@ -220,6 +224,42 @@ export interface OrganisationRepo {
     updatedAt: Date;
   } | null>;
   deleteAnnouncement?(orgId: string, announcementId: string): Promise<void>;
+  delete?(id: string): Promise<void>;
+  listJoinRequests?(orgId: string, status?: OrgJoinRequestStatus | "all"): Promise<OrgJoinRequest[]>;
+  findJoinRequestById?(orgId: string, requestId: string): Promise<OrgJoinRequest | null>;
+  findPendingJoinRequest?(orgId: string, userId: string): Promise<OrgJoinRequest | null>;
+  findLatestJoinRequest?(orgId: string, userId: string): Promise<OrgJoinRequest | null>;
+  createJoinRequest?(data: {
+    orgId: string;
+    userId: string;
+    status: OrgJoinRequestStatus;
+    reviewerId?: string | null;
+    reviewedAt?: Date | null;
+  }): Promise<OrgJoinRequest>;
+  updateJoinRequest?(
+    orgId: string,
+    requestId: string,
+    data: { status: OrgJoinRequestStatus; reviewerId?: string | null; reviewedAt?: Date | null }
+  ): Promise<OrgJoinRequest | null>;
+  listRoles?(orgId: string): Promise<OrgRole[]>;
+  findRoleById?(orgId: string, roleId: string): Promise<OrgRole | null>;
+  findRoleBySlug?(orgId: string, slug: string): Promise<OrgRole | null>;
+  createRole?(
+    orgId: string,
+    data: { name: string; slug: string; description?: string | null; color?: string; permissions: string[] }
+  ): Promise<OrgRole>;
+  updateRole?(
+    orgId: string,
+    roleId: string,
+    data: { name?: string; slug?: string; description?: string | null; color?: string; permissions?: string[] }
+  ): Promise<OrgRole | null>;
+  deleteRole?(orgId: string, roleId: string): Promise<void>;
+  listActivityLogs?(
+    orgId: string,
+    filters?: { action?: string; search?: string },
+    pagination?: PaginationOptions
+  ): Promise<PaginatedResult<OrgActivityLog>>;
+  createActivityLog?(data: Omit<OrgActivityLog, "id" | "createdAt">): Promise<OrgActivityLog>;
 }
 
 export interface MemberRepo {

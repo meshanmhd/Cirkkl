@@ -39,6 +39,16 @@ export interface OrganisationsTable {
   github_url?: string | null;
   mission?: string | null;
   vision?: string | null;
+  visibility?: string;
+  hidden_from_discovery?: boolean;
+  is_disabled?: boolean;
+  disabled_at?: Date | null;
+  joining_method?: string;
+  registrations_enabled?: boolean;
+  join_requests_enabled?: boolean;
+  join_request_approval_mode?: string;
+  default_role?: string;
+  settings_updated_at?: Date;
   created_at: Generated<Date>;
 }
 
@@ -274,9 +284,50 @@ export interface OrgAnnouncementsTable {
   updated_at: Generated<Date>;
 }
 
+export interface OrgJoinRequestsTable {
+  id: string;
+  org_id: string;
+  user_id: string;
+  status: string;
+  reviewer_id: string | null;
+  reviewed_at: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface OrgRolesTable {
+  id: string;
+  org_id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  color: string;
+  is_system: boolean;
+  permissions: string | string[];
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface OrgActivityLogsTable {
+  id: string;
+  org_id: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  actor_email: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  summary: string;
+  metadata: string | Record<string, unknown>;
+  created_at: Generated<Date>;
+}
+
 export interface Database {
   organisations: OrganisationsTable;
   org_announcements: OrgAnnouncementsTable;
+  org_join_requests: OrgJoinRequestsTable;
+  org_roles: OrgRolesTable;
+  org_activity_logs: OrgActivityLogsTable;
   profiles: ProfilesTable;
   events: EventsTable;
   tickets: TicketsTable;

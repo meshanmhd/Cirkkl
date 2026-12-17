@@ -16,6 +16,7 @@ import {
   Info,
   Link2,
   Loader2,
+  Lock,
   Mail,
   MapPin,
   MoreHorizontal,
@@ -158,12 +159,21 @@ export default function OrganisationPublicClient({
         }));
       } else {
         const res = await api.communities.join(community.id);
-        setCommunity((prev) => ({
-          ...prev,
-          isMember: true,
-          membershipRole: res.role ?? "member",
-          memberCount: prev.memberCount + 1,
-        }));
+        if (res.joined) {
+          setCommunity((prev) => ({
+            ...prev,
+            isMember: true,
+            membershipRole: res.role ?? "member",
+            joinRequestStatus: res.requestStatus ?? prev.joinRequestStatus,
+            memberCount: prev.memberCount + 1,
+          }));
+          router.refresh();
+        } else if (res.requestStatus === "pending") {
+          setCommunity((prev) => ({
+            ...prev,
+            joinRequestStatus: "pending",
+          }));
+        }
       }
     } catch (err) {
       setJoinError(getErrorMessage(err, "Unable to update membership."));
@@ -272,6 +282,12 @@ export default function OrganisationPublicClient({
     icon: React.ReactNode;
   }>;
 
+  const isPendingRequest = !community.isMember && community.joinRequestStatus === "pending";
+  const isJoinBlocked =
+    !community.isMember &&
+    (community.registrationsEnabled === false ||
+      (community.joiningMethod === "request" && community.joinRequestsEnabled === false));
+
   const renderJoinButton = (fullWidth = false) =>
     isOwner ? (
       <Link
@@ -287,22 +303,30 @@ export default function OrganisationPublicClient({
       <button
         type="button"
         onClick={handleJoinToggle}
-        disabled={joining}
+        disabled={joining || isPendingRequest || isJoinBlocked}
         className={`h-10 px-5 rounded-xl text-[13px] font-semibold transition-all inline-flex items-center justify-center gap-2 disabled:opacity-60 ${
           fullWidth ? "w-full" : ""
         } ${
-          community.isMember
+          community.isMember || isPendingRequest || isJoinBlocked
             ? "border border-[#E5E5EA] bg-white text-[#111111] hover:bg-[#F5F5F7]"
             : "text-[#111111] shadow-xs hover:opacity-95"
         }`}
         style={
-          community.isMember
+          community.isMember || isPendingRequest || isJoinBlocked
             ? undefined
             : { background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" }
         }
       >
         {joining && <Loader2 size={15} className="animate-spin" />}
-        {community.isMember ? "Joined" : "Join Community"}
+        {community.isMember
+          ? "Joined"
+          : isPendingRequest
+          ? "Request Pending"
+          : isJoinBlocked
+          ? "Registrations Closed"
+          : community.joiningMethod === "request"
+          ? "Request to Join"
+          : "Join Community"}
       </button>
     );
 
@@ -409,9 +433,17 @@ export default function OrganisationPublicClient({
           )}
 
           <div className="flex items-center justify-between gap-3">
-            <h1 className="min-w-0 flex-1 truncate text-xl sm:text-[26px] font-bold text-[#111111] tracking-tight">
-              {community.name}
-            </h1>
+            <div className="min-w-0 flex-1 flex items-center gap-2.5">
+              <h1 className="truncate text-xl sm:text-[26px] font-bold text-[#111111] tracking-tight">
+                {community.name}
+              </h1>
+              {community.visibility === "private" && (
+                <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F5F5F7] border border-[#E5E5EA] text-[12px] font-medium text-[#111111]">
+                  <Lock size={12} />
+                  Private
+                </span>
+              )}
+            </div>
             <div className="sm:hidden shrink-0">{renderMoreMenu()}</div>
           </div>
 
@@ -513,7 +545,22 @@ export default function OrganisationPublicClient({
         </aside>
 
         <div className="flex-1 min-w-0 w-full min-h-[520px]">
-          {activeSection === "announcements" &&
+          {community.visibility === "private" && !community.isMember && activeSection !== "about" ? (
+            <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-12 text-center flex flex-col items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-[#F5F5F7] flex items-center justify-center mb-4">
+                <Lock size={20} className="text-[#111111]" strokeWidth={1.6} />
+              </div>
+              <h2 className="text-[16px] font-bold text-[#111111] mb-1">
+                This community is private
+              </h2>
+              <p className="text-[13px] text-[#6E6E73] max-w-md">
+                Only approved members can view {community.name}&apos;s internal
+                announcements, events, and member list.
+              </p>
+            </div>
+          ) : (
+            <>
+              {activeSection === "announcements" &&
             (initialAnnouncements.length === 0 ? (
               <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-12 text-center flex flex-col items-center justify-center">
                 <Image
@@ -718,6 +765,8 @@ export default function OrganisationPublicClient({
                 ))}
               </div>
             ))}
+            </>
+          )}
 
           {activeSection === "about" && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

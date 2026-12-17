@@ -12,7 +12,15 @@ import {
 } from "../ports/repositories";
 import { StorageProvider } from "../ports/storage.provider";
 import { RealtimeProvider } from "../ports/realtime.provider";
-import { Event, Organisation, Profile } from "../ports/domain";
+import {
+  Event,
+  OrgActivityLog,
+  OrgJoinRequest,
+  OrgRole,
+  Organisation,
+  Profile,
+} from "../ports/domain";
+import { ORG_PERMISSION_KEYS, OrgPermission } from "@cirkkl/contracts";
 import { CallerContext } from "./auth.service";
 import { assertEventManagementAccess, EventAccessRole } from "./event-access";
 import { badRequest, conflict, forbidden, notFound } from "../errors";
@@ -40,7 +48,7 @@ export class OrgService {
     private readonly storageProvider?: StorageProvider,
     private readonly orgInviteRepo?: OrgInviteRepo,
     private readonly realtimeProvider?: RealtimeProvider
-  ) {}
+  ) { }
 
   private async assertEventAccess(
     eventId: string,
@@ -484,7 +492,7 @@ export class OrgService {
             message: notif.message,
             orgId: caller.orgId,
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     }
 
@@ -553,6 +561,11 @@ export class OrgService {
       throw notFound("Organisation invites repository unavailable");
     }
 
+    const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+    if (org?.isDisabled) {
+      throw badRequest("This community is currently disabled");
+    }
+
     const profile = await this.resolveCandidateProfile(input.identifier);
     if (!profile) {
       throw notFound("No user found with that CKL ID or email");
@@ -582,7 +595,6 @@ export class OrgService {
       status: "pending",
     });
 
-    const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
     const orgName = org?.name || "An organisation";
     const roleLabel = MEMBER_ROLE_LABELS[normalizedRole] || normalizedRole;
 
@@ -615,7 +627,7 @@ export class OrgService {
           orgId: caller.orgId,
           inviteId: invite.id,
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return {
@@ -1000,6 +1012,7 @@ export class OrgService {
         memberCount: org.memberCount,
         eventCount: org.eventCount,
         cklVerified: Boolean(org.cklVerified),
+        visibility: org.visibility === "private" ? "private" : "public",
         createdAt: org.createdAt.toISOString(),
       })),
       meta: {
@@ -1052,6 +1065,7 @@ export class OrgService {
         memberCount: org.memberCount,
         eventCount: org.eventCount,
         cklVerified: Boolean(org.cklVerified),
+        visibility: org.visibility === "private" ? "private" : "public",
         createdAt: org.createdAt.toISOString(),
         relation: org.relation,
         membershipRole: org.membershipRole,
@@ -1073,19 +1087,33 @@ export class OrgService {
       throw notFound("Community not found");
     }
 
-    const [membersRes, eventsRes, membership, announcements] = await Promise.all([
+    const isOwner = Boolean(caller?.userId && caller.userId === org.id);
+    if (org.isDisabled && !isOwner) {
+      throw forbidden("This community is currently disabled");
+    }
+
+    const [membersRes, eventsRes, membership, announcements, latestJoinRequest] = await Promise.all([
       this.memberRepo.findManyByOrg(orgId, undefined, { page: 1, limit: 200 }),
       this.eventRepo.findMany({ orgId, status: "published" }, { page: 1, limit: 100 }),
       caller?.userId ? this.memberRepo.findByOrgAndUser(orgId, caller.userId) : Promise.resolve(null),
       this.orgRepo?.listAnnouncements
         ? this.orgRepo.listAnnouncements(orgId).catch(() => [])
         : Promise.resolve([]),
+      caller?.userId && this.orgRepo?.findLatestJoinRequest
+        ? this.orgRepo.findLatestJoinRequest(orgId, caller.userId).catch(() => null)
+        : Promise.resolve(null),
     ]);
 
-    const coreMembersRaw = (membersRes.items || []).filter((m) => {
-      const normalized = (m.role || "member").toLowerCase();
-      return normalized !== "member" && normalized !== "admin" && m.userId !== org.id;
-    });
+    const isMember = Boolean(membership || isOwner);
+    const membershipRole = isOwner ? "owner" : membership?.role ?? null;
+    const isPrivateRestricted = org.visibility === "private" && !isMember;
+
+    const coreMembersRaw = isPrivateRestricted
+      ? []
+      : (membersRes.items || []).filter((m) => {
+          const normalized = (m.role || "member").toLowerCase();
+          return normalized !== "member" && normalized !== "admin" && m.userId !== org.id;
+        });
 
     const coreMembers = await Promise.all(
       coreMembersRaw.map(async (m) => {
@@ -1104,16 +1132,16 @@ export class OrgService {
       })
     );
 
-    const isOwner = Boolean(caller?.userId && caller.userId === org.id);
-    const isMember = Boolean(membership || isOwner);
-    const membershipRole = isOwner ? "owner" : membership?.role ?? null;
+    const visibleEvents = isPrivateRestricted
+      ? []
+      : (eventsRes.items || []).filter((ev) => {
+          if (ev.visibility === "private") {
+            return isMember;
+          }
+          return ev.visibility !== "unlisted";
+        });
 
-    const visibleEvents = (eventsRes.items || []).filter((ev) => {
-      if (ev.visibility === "private") {
-        return isMember;
-      }
-      return ev.visibility !== "unlisted";
-    });
+    const visibleAnnouncements = isPrivateRestricted ? [] : announcements;
 
     return {
       community: {
@@ -1138,6 +1166,12 @@ export class OrgService {
         memberCount: membersRes.total,
         eventCount: visibleEvents.length,
         cklVerified: Boolean(org.cklVerified),
+        visibility: org.visibility === "private" ? "private" : "public",
+        isDisabled: Boolean(org.isDisabled),
+        joiningMethod: org.joiningMethod === "request" ? "request" : "direct",
+        registrationsEnabled: org.registrationsEnabled !== false,
+        joinRequestsEnabled: org.joinRequestsEnabled !== false,
+        joinRequestStatus: latestJoinRequest?.status ?? null,
         createdAt: org.createdAt.toISOString(),
         isMember,
         membershipRole,
@@ -1163,7 +1197,7 @@ export class OrgService {
         visibility: e.visibility ?? "public",
         createdAt: e.createdAt.toISOString(),
       })),
-      announcements: announcements.map((a) => ({
+      announcements: visibleAnnouncements.map((a) => ({
         id: a.id,
         orgId: a.orgId,
         title: a.title,
@@ -1210,6 +1244,10 @@ export class OrgService {
     }
     if (!this.orgRepo?.createAnnouncement) {
       throw badRequest("Announcements are not supported");
+    }
+    const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
+    if (org?.isDisabled) {
+      throw badRequest("This community is currently disabled");
     }
     const created = await this.orgRepo.createAnnouncement(caller.orgId, {
       title: input.title,
@@ -1277,10 +1315,16 @@ export class OrgService {
     return { success: true };
   }
 
-  async joinCommunity(orgId: string, caller: CallerContext): Promise<{ joined: boolean; role: string }> {
+  async joinCommunity(
+    orgId: string,
+    caller: CallerContext
+  ): Promise<{ joined: boolean; role: string | null; requestStatus?: "pending" | "approved" | null }> {
     const org = this.orgRepo ? await this.orgRepo.findById(orgId) : null;
     if (!org || org.status !== "approved") {
       throw notFound("Community not found");
+    }
+    if (org.isDisabled) {
+      throw forbidden("This community is currently disabled and not accepting new members");
     }
 
     if (caller.userId === org.id) {
@@ -1292,13 +1336,69 @@ export class OrgService {
       return { joined: true, role: existing.role };
     }
 
+    if (org.registrationsEnabled === false) {
+      throw badRequest("New membership registrations are currently disabled for this community");
+    }
+
+    const assignedRole = org.defaultRole || "member";
+    const joiningMethod = org.joiningMethod === "request" ? "request" : "direct";
+
+    if (joiningMethod === "request") {
+      if (org.joinRequestsEnabled === false) {
+        throw badRequest("Join requests are currently disabled for this community");
+      }
+
+      if (this.orgRepo?.findPendingJoinRequest) {
+        const pending = await this.orgRepo.findPendingJoinRequest(orgId, caller.userId);
+        if (pending) {
+          throw conflict("You already have a pending join request for this community");
+        }
+      }
+
+      const approvalMode = org.joinRequestApprovalMode === "auto" ? "auto" : "manual";
+      if (approvalMode === "auto") {
+        const profile = await this.profileRepo.findByUserId(caller.userId);
+        const created = await this.memberRepo.create({
+          organisationId: orgId,
+          userId: caller.userId,
+          name: profile?.fullName || caller.email || "Member",
+          email: profile?.email || caller.email || "",
+          role: assignedRole,
+          department: profile?.branch ?? undefined,
+          avatarUrl: profile?.avatarUrl ?? undefined,
+        });
+
+        if (this.orgRepo?.createJoinRequest) {
+          await this.orgRepo.createJoinRequest({
+            orgId,
+            userId: caller.userId,
+            status: "approved",
+            reviewerId: null,
+            reviewedAt: new Date(),
+          });
+        }
+
+        return { joined: true, role: created.role, requestStatus: "approved" };
+      }
+
+      if (this.orgRepo?.createJoinRequest) {
+        await this.orgRepo.createJoinRequest({
+          orgId,
+          userId: caller.userId,
+          status: "pending",
+        });
+      }
+
+      return { joined: false, role: null, requestStatus: "pending" };
+    }
+
     const profile = await this.profileRepo.findByUserId(caller.userId);
     const created = await this.memberRepo.create({
       organisationId: orgId,
       userId: caller.userId,
       name: profile?.fullName || caller.email || "Member",
       email: profile?.email || caller.email || "",
-      role: "member",
+      role: assignedRole,
       department: profile?.branch ?? undefined,
       avatarUrl: profile?.avatarUrl ?? undefined,
     });
@@ -1322,5 +1422,635 @@ export class OrgService {
     }
 
     return { joined: false };
+  }
+
+  private async assertOrgPermission(caller: CallerContext, permission: OrgPermission): Promise<void> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (caller.userId === caller.orgId) {
+      return;
+    }
+    const membership = await this.memberRepo.findByOrgAndUser(caller.orgId, caller.userId);
+    if (!membership) {
+      throw forbidden("Organisation membership required");
+    }
+    if (this.orgRepo?.findRoleBySlug) {
+      const role = await this.orgRepo.findRoleBySlug(caller.orgId, membership.role);
+      if (role && !role.permissions.includes(permission)) {
+        throw forbidden(`Missing required permission: ${permission}`);
+      }
+    }
+  }
+
+  private async logOrgActivity(
+    orgId: string,
+    caller: CallerContext,
+    action: string,
+    summary: string,
+    options?: {
+      targetType?: string;
+      targetId?: string;
+      metadata?: Record<string, unknown>;
+    }
+  ): Promise<void> {
+    if (!this.orgRepo?.createActivityLog) return;
+    try {
+      const profile = caller.userId ? await this.profileRepo.findByUserId(caller.userId) : null;
+      const org = await this.orgRepo.findById(orgId);
+      const actorName =
+        profile?.fullName ||
+        (caller.userId === orgId ? org?.name : null) ||
+        caller.email ||
+        "Admin";
+      await this.orgRepo.createActivityLog({
+        orgId,
+        actorUserId: caller.userId ?? null,
+        actorName,
+        actorEmail: caller.email || org?.email || null,
+        action,
+        targetType: options?.targetType ?? null,
+        targetId: options?.targetId ?? null,
+        summary,
+        metadata: options?.metadata ?? {},
+      });
+    } catch {
+      // Activity logging should not break primary operations
+    }
+  }
+
+  private mapOrgSettings(org: Organisation) {
+    return {
+      id: org.id,
+      name: org.name,
+      visibility: org.visibility === "private" ? ("private" as const) : ("public" as const),
+      hiddenFromDiscovery: Boolean(org.hiddenFromDiscovery),
+      isDisabled: Boolean(org.isDisabled),
+      disabledAt: org.disabledAt ? org.disabledAt.toISOString() : null,
+      joiningMethod: org.joiningMethod === "request" ? ("request" as const) : ("direct" as const),
+      registrationsEnabled: org.registrationsEnabled !== false,
+      joinRequestsEnabled: org.joinRequestsEnabled !== false,
+      joinRequestApprovalMode:
+        org.joinRequestApprovalMode === "auto" ? ("auto" as const) : ("manual" as const),
+      defaultRole: org.defaultRole || "member",
+      createdAt: org.createdAt.toISOString(),
+      updatedAt: (org.settingsUpdatedAt || org.updatedAt || org.createdAt).toISOString(),
+    };
+  }
+
+  private mapOrgRole(role: OrgRole) {
+    return {
+      id: role.id,
+      orgId: role.orgId,
+      name: role.name,
+      slug: role.slug,
+      description: role.description ?? null,
+      color: role.color || "#6E6E73",
+      isSystem: Boolean(role.isSystem),
+      permissions: role.permissions ?? [],
+      memberCount: role.memberCount ?? 0,
+      createdAt: role.createdAt.toISOString(),
+      updatedAt: role.updatedAt.toISOString(),
+    };
+  }
+
+  private mapActivityLog(log: OrgActivityLog) {
+    return {
+      id: log.id,
+      orgId: log.orgId,
+      actorUserId: log.actorUserId ?? null,
+      actorName: log.actorName ?? null,
+      actorEmail: log.actorEmail ?? null,
+      action: log.action,
+      targetType: log.targetType ?? null,
+      targetId: log.targetId ?? null,
+      summary: log.summary,
+      metadata: log.metadata ?? {},
+      createdAt: log.createdAt.toISOString(),
+    };
+  }
+
+  private async mapJoinRequestItem(req: OrgJoinRequest) {
+    const profile = await this.profileRepo.findByUserId(req.userId).catch(() => null);
+    return {
+      id: req.id,
+      orgId: req.orgId,
+      userId: req.userId,
+      userName: profile?.fullName || profile?.email?.split("@")[0] || "User",
+      userEmail: profile?.email || "",
+      cklId: profile?.cklId ?? null,
+      avatarUrl: profile?.avatarUrl ?? null,
+      status: req.status,
+      reviewerId: req.reviewerId ?? null,
+      reviewedAt: req.reviewedAt ? req.reviewedAt.toISOString() : null,
+      createdAt: req.createdAt.toISOString(),
+      updatedAt: req.updatedAt.toISOString(),
+    };
+  }
+
+  async getOrgSettings(caller: CallerContext): Promise<{ settings: any }> {
+    await this.assertOrgPermission(caller, "community.manage_settings");
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const org = await this.orgRepo.findById(caller.orgId!);
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+    return { settings: this.mapOrgSettings(org) };
+  }
+
+  async updateOrgSettings(input: any, caller: CallerContext): Promise<{ settings: any }> {
+    await this.assertOrgPermission(caller, "community.manage_settings");
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const existing = await this.orgRepo.findById(caller.orgId!);
+    if (!existing) {
+      throw notFound("Organisation not found");
+    }
+
+    const updateData: Partial<Organisation> = {
+      settingsUpdatedAt: new Date(),
+    };
+
+    if (input.visibility !== undefined) {
+      updateData.visibility = input.visibility;
+    }
+    if (input.hiddenFromDiscovery !== undefined) {
+      updateData.hiddenFromDiscovery = Boolean(input.hiddenFromDiscovery);
+    }
+    if (input.joiningMethod !== undefined) {
+      updateData.joiningMethod = input.joiningMethod;
+    }
+    if (input.registrationsEnabled !== undefined) {
+      updateData.registrationsEnabled = Boolean(input.registrationsEnabled);
+    }
+    if (input.joinRequestsEnabled !== undefined) {
+      updateData.joinRequestsEnabled = Boolean(input.joinRequestsEnabled);
+    }
+    if (input.joinRequestApprovalMode !== undefined) {
+      updateData.joinRequestApprovalMode = input.joinRequestApprovalMode;
+    }
+    if (input.defaultRole !== undefined) {
+      const normalizedSlug = String(input.defaultRole).trim().toLowerCase();
+      if (this.orgRepo.findRoleBySlug) {
+        const targetRole = await this.orgRepo.findRoleBySlug(caller.orgId!, normalizedSlug);
+        if (!targetRole) {
+          throw badRequest(`Role "${normalizedSlug}" does not exist in this community`);
+        }
+      }
+      updateData.defaultRole = normalizedSlug;
+    }
+
+    const updated = await this.orgRepo.update(caller.orgId!, updateData);
+
+    const changes: string[] = [];
+    if (input.visibility !== undefined && input.visibility !== existing.visibility) {
+      changes.push(`visibility → ${updated.visibility}`);
+    }
+    if (
+      input.hiddenFromDiscovery !== undefined &&
+      Boolean(input.hiddenFromDiscovery) !== Boolean(existing.hiddenFromDiscovery)
+    ) {
+      changes.push(`hidden from discovery → ${updated.hiddenFromDiscovery ? "ON" : "OFF"}`);
+    }
+    if (input.joiningMethod !== undefined && input.joiningMethod !== existing.joiningMethod) {
+      changes.push(`joining method → ${updated.joiningMethod}`);
+    }
+    if (
+      input.registrationsEnabled !== undefined &&
+      Boolean(input.registrationsEnabled) !== (existing.registrationsEnabled !== false)
+    ) {
+      changes.push(`new registrations → ${updated.registrationsEnabled ? "ON" : "OFF"}`);
+    }
+    if (
+      input.joinRequestsEnabled !== undefined &&
+      Boolean(input.joinRequestsEnabled) !== (existing.joinRequestsEnabled !== false)
+    ) {
+      changes.push(`join requests → ${updated.joinRequestsEnabled ? "ON" : "OFF"}`);
+    }
+    if (
+      input.joinRequestApprovalMode !== undefined &&
+      input.joinRequestApprovalMode !== existing.joinRequestApprovalMode
+    ) {
+      changes.push(`join request approval → ${updated.joinRequestApprovalMode}`);
+    }
+    if (input.defaultRole !== undefined && input.defaultRole !== existing.defaultRole) {
+      changes.push(`default role → ${updated.defaultRole}`);
+    }
+
+    if (changes.length > 0) {
+      await this.logOrgActivity(
+        caller.orgId!,
+        caller,
+        "settings.updated",
+        `Updated community settings: ${changes.join(", ")}`,
+        { targetType: "organisation", targetId: caller.orgId!, metadata: { changes } }
+      );
+    }
+
+    return { settings: this.mapOrgSettings(updated) };
+  }
+
+  async listJoinRequests(
+    caller: CallerContext,
+    status: "all" | "pending" | "approved" | "rejected" = "all"
+  ): Promise<{ items: any[] }> {
+    await this.assertOrgPermission(caller, "community.manage_join_requests");
+    if (!this.orgRepo?.listJoinRequests) {
+      return { items: [] };
+    }
+    const rows = await this.orgRepo.listJoinRequests(caller.orgId!, status);
+    const items = await Promise.all(rows.map((r) => this.mapJoinRequestItem(r)));
+    return { items };
+  }
+
+  async approveJoinRequest(requestId: string, caller: CallerContext): Promise<{ request: any }> {
+    await this.assertOrgPermission(caller, "community.manage_join_requests");
+    if (!this.orgRepo?.findJoinRequestById || !this.orgRepo?.updateJoinRequest) {
+      throw notFound("Join requests repository unavailable");
+    }
+
+    const org = await this.orgRepo.findById(caller.orgId!);
+    if (!org) throw notFound("Organisation not found");
+    if (org.isDisabled) {
+      throw badRequest("Cannot approve join requests while the community is disabled");
+    }
+
+    const req = await this.orgRepo.findJoinRequestById(caller.orgId!, requestId);
+    if (!req) throw notFound("Join request not found");
+    if (req.status !== "pending") {
+      throw badRequest(`Join request has already been ${req.status}`);
+    }
+    if (req.userId === caller.userId && caller.userId !== org.id) {
+      throw forbidden("You cannot approve your own join request");
+    }
+
+    const existingMember = await this.memberRepo.findByOrgAndUser(caller.orgId!, req.userId);
+    if (!existingMember) {
+      const profile = await this.profileRepo.findByUserId(req.userId);
+      await this.memberRepo.create({
+        organisationId: caller.orgId!,
+        userId: req.userId,
+        name: profile?.fullName || profile?.email || "Member",
+        email: profile?.email || "",
+        role: org.defaultRole || "member",
+        department: profile?.branch ?? undefined,
+        avatarUrl: profile?.avatarUrl ?? undefined,
+      });
+    }
+
+    const updated = await this.orgRepo.updateJoinRequest(caller.orgId!, requestId, {
+      status: "approved",
+      reviewerId: caller.userId,
+      reviewedAt: new Date(),
+    });
+    if (!updated) throw notFound("Join request not found");
+
+    const mapped = await this.mapJoinRequestItem(updated);
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "join_request.approved",
+      `Approved join request from ${mapped.userName}`,
+      { targetType: "join_request", targetId: requestId, metadata: { userId: req.userId } }
+    );
+
+    return { request: mapped };
+  }
+
+  async rejectJoinRequest(requestId: string, caller: CallerContext): Promise<{ request: any }> {
+    await this.assertOrgPermission(caller, "community.manage_join_requests");
+    if (!this.orgRepo?.findJoinRequestById || !this.orgRepo?.updateJoinRequest) {
+      throw notFound("Join requests repository unavailable");
+    }
+
+    const req = await this.orgRepo.findJoinRequestById(caller.orgId!, requestId);
+    if (!req) throw notFound("Join request not found");
+    if (req.status !== "pending") {
+      throw badRequest(`Join request has already been ${req.status}`);
+    }
+
+    const updated = await this.orgRepo.updateJoinRequest(caller.orgId!, requestId, {
+      status: "rejected",
+      reviewerId: caller.userId,
+      reviewedAt: new Date(),
+    });
+    if (!updated) throw notFound("Join request not found");
+
+    const mapped = await this.mapJoinRequestItem(updated);
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "join_request.rejected",
+      `Rejected join request from ${mapped.userName}`,
+      { targetType: "join_request", targetId: requestId, metadata: { userId: req.userId } }
+    );
+
+    return { request: mapped };
+  }
+
+  async listOrgRoles(caller: CallerContext): Promise<{ items: any[] }> {
+    await this.assertOrgPermission(caller, "members.view");
+    if (!this.orgRepo?.listRoles) {
+      return { items: [] };
+    }
+    const roles = await this.orgRepo.listRoles(caller.orgId!);
+    return { items: roles.map((r) => this.mapOrgRole(r)) };
+  }
+
+  private toRoleSlug(name: string): string {
+    return (
+      name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 50) || "custom-role"
+    );
+  }
+
+  async createOrgRole(
+    input: { name: string; description?: string | null; color?: string; permissions: string[] },
+    caller: CallerContext
+  ): Promise<{ role: any }> {
+    await this.assertOrgPermission(caller, "members.manage_roles");
+    if (!this.orgRepo?.createRole || !this.orgRepo?.listRoles) {
+      throw notFound("Roles repository unavailable");
+    }
+    const existingRoles = await this.orgRepo.listRoles(caller.orgId!);
+    const baseSlug = this.toRoleSlug(input.name);
+    if (
+      existingRoles.some(
+        (r) => r.slug === baseSlug || r.name.toLowerCase() === input.name.trim().toLowerCase()
+      )
+    ) {
+      throw conflict(`A role named "${input.name.trim()}" already exists`);
+    }
+
+    const created = await this.orgRepo.createRole(caller.orgId!, {
+      name: input.name.trim(),
+      slug: baseSlug,
+      description: input.description?.trim() || null,
+      color: input.color || "#6E6E73",
+      permissions: Array.from(new Set(input.permissions)),
+    });
+
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "role.created",
+      `Created custom role "${created.name}"`,
+      {
+        targetType: "role",
+        targetId: created.id,
+        metadata: { permissionsCount: created.permissions.length },
+      }
+    );
+
+    return { role: this.mapOrgRole(created) };
+  }
+
+  async updateOrgRole(
+    roleId: string,
+    input: { name?: string; description?: string | null; color?: string; permissions?: string[] },
+    caller: CallerContext
+  ): Promise<{ role: any }> {
+    await this.assertOrgPermission(caller, "members.manage_roles");
+    if (!this.orgRepo?.findRoleById || !this.orgRepo?.updateRole || !this.orgRepo?.listRoles) {
+      throw notFound("Roles repository unavailable");
+    }
+
+    const existing = await this.orgRepo.findRoleById(caller.orgId!, roleId);
+    if (!existing) {
+      throw notFound("Role not found");
+    }
+
+    const updateData: {
+      name?: string;
+      slug?: string;
+      description?: string | null;
+      color?: string;
+      permissions?: string[];
+    } = {};
+
+    if (input.name !== undefined && !existing.isSystem) {
+      const nextName = input.name.trim();
+      const nextSlug = this.toRoleSlug(nextName);
+      const allRoles = await this.orgRepo.listRoles(caller.orgId!);
+      if (
+        allRoles.some(
+          (r) =>
+            r.id !== roleId &&
+            (r.slug === nextSlug || r.name.toLowerCase() === nextName.toLowerCase())
+        )
+      ) {
+        throw conflict(`A role named "${nextName}" already exists`);
+      }
+      updateData.name = nextName;
+      updateData.slug = nextSlug;
+    }
+    if (input.description !== undefined) {
+      updateData.description = input.description?.trim() || null;
+    }
+    if (input.color !== undefined) {
+      updateData.color = input.color;
+    }
+    if (input.permissions !== undefined) {
+      let nextPerms = Array.from(new Set(input.permissions));
+      if (existing.slug === "owner") {
+        nextPerms = [...ORG_PERMISSION_KEYS];
+      }
+      updateData.permissions = nextPerms;
+    }
+
+    const updated = await this.orgRepo.updateRole(caller.orgId!, roleId, updateData);
+    if (!updated) {
+      throw notFound("Role not found");
+    }
+
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "role.updated",
+      `Updated role "${updated.name}"`,
+      {
+        targetType: "role",
+        targetId: updated.id,
+        metadata: { permissionsCount: updated.permissions.length },
+      }
+    );
+
+    return { role: this.mapOrgRole(updated) };
+  }
+
+  async deleteOrgRole(roleId: string, caller: CallerContext): Promise<{ success: boolean }> {
+    await this.assertOrgPermission(caller, "members.manage_roles");
+    if (!this.orgRepo?.findRoleById || !this.orgRepo?.deleteRole) {
+      throw notFound("Roles repository unavailable");
+    }
+
+    const existing = await this.orgRepo.findRoleById(caller.orgId!, roleId);
+    if (!existing) {
+      throw notFound("Role not found");
+    }
+    if (existing.isSystem) {
+      throw badRequest("Built-in system roles cannot be deleted");
+    }
+    const assignedMembers = await this.memberRepo.findManyByOrg(
+      caller.orgId!,
+      { role: existing.slug },
+      { page: 1, limit: 1 }
+    );
+    const assignedCount = Math.max(existing.memberCount ?? 0, assignedMembers.total ?? 0);
+    if (assignedCount > 0) {
+      throw badRequest(
+        `Cannot delete "${existing.name}" because ${assignedCount} member(s) are currently assigned to it. Reassign those members first.`
+      );
+    }
+
+    await this.orgRepo.deleteRole(caller.orgId!, roleId);
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "role.deleted",
+      `Deleted custom role "${existing.name}"`,
+      { targetType: "role", targetId: roleId }
+    );
+
+    return { success: true };
+  }
+
+  async listOrgActivityLogs(
+    caller: CallerContext,
+    filters?: { action?: string; search?: string; page?: number; limit?: number }
+  ): Promise<{ items: any[]; meta: any }> {
+    await this.assertOrgPermission(caller, "community.view_logs");
+    if (!this.orgRepo?.listActivityLogs) {
+      return {
+        items: [],
+        meta: {
+          total: 0,
+          page: filters?.page ?? 1,
+          limit: filters?.limit ?? 20,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+    }
+
+    const res = await this.orgRepo.listActivityLogs(
+      caller.orgId!,
+      { action: filters?.action, search: filters?.search },
+      { page: filters?.page ?? 1, limit: filters?.limit ?? 20 }
+    );
+
+    return {
+      items: res.items.map((l) => this.mapActivityLog(l)),
+      meta: {
+        total: res.total,
+        page: res.page,
+        limit: res.limit,
+        totalPages: res.totalPages,
+        hasNextPage: res.hasNextPage,
+        hasPreviousPage: res.hasPreviousPage,
+      },
+    };
+  }
+
+  async disableCommunity(
+    caller: CallerContext
+  ): Promise<{ success: boolean; isDisabled: boolean; disabledAt: string | null }> {
+    await this.assertOrgPermission(caller, "community.manage_settings");
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const org = await this.orgRepo.findById(caller.orgId!);
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+
+    const now = new Date();
+    const updated = await this.orgRepo.update(caller.orgId!, {
+      isDisabled: true,
+      disabledAt: now,
+      settingsUpdatedAt: now,
+    });
+
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "community.disabled",
+      `Disabled community "${org.name}"`,
+      { targetType: "organisation", targetId: caller.orgId! }
+    );
+
+    return {
+      success: true,
+      isDisabled: Boolean(updated.isDisabled),
+      disabledAt: updated.disabledAt ? updated.disabledAt.toISOString() : now.toISOString(),
+    };
+  }
+
+  async enableCommunity(
+    caller: CallerContext
+  ): Promise<{ success: boolean; isDisabled: boolean; disabledAt: string | null }> {
+    await this.assertOrgPermission(caller, "community.manage_settings");
+    if (!this.orgRepo) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const org = await this.orgRepo.findById(caller.orgId!);
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+
+    const updated = await this.orgRepo.update(caller.orgId!, {
+      isDisabled: false,
+      disabledAt: null,
+      settingsUpdatedAt: new Date(),
+    });
+
+    await this.logOrgActivity(
+      caller.orgId!,
+      caller,
+      "community.enabled",
+      `Reactivated community "${org.name}"`,
+      { targetType: "organisation", targetId: caller.orgId! }
+    );
+
+    return {
+      success: true,
+      isDisabled: Boolean(updated.isDisabled),
+      disabledAt: null,
+    };
+  }
+
+  async deleteCommunity(
+    confirmName: string,
+    confirmPhrase: string,
+    caller: CallerContext
+  ): Promise<{ success: boolean }> {
+    if (!caller.orgId || caller.userId !== caller.orgId) {
+      throw forbidden("Only the community owner can permanently delete this community");
+    }
+    if (!this.orgRepo?.delete) {
+      throw notFound("Organisation repository unavailable");
+    }
+    const org = await this.orgRepo.findById(caller.orgId);
+    if (!org) {
+      throw notFound("Organisation not found");
+    }
+
+    if (confirmName.trim() !== org.name.trim()) {
+      throw badRequest(`Confirmation name does not match "${org.name}"`);
+    }
+    if (confirmPhrase.trim() !== "DELETE") {
+      throw badRequest('Please type "DELETE" to confirm permanent deletion');
+    }
+
+    await this.orgRepo.delete(caller.orgId);
+    return { success: true };
   }
 }
