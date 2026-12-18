@@ -253,6 +253,10 @@ export class OrgService {
         };
       }
 
+      if (reg.attended) {
+        throw conflict("Cannot cancel a registration after attendance has been marked");
+      }
+
       await uow.registrationRepo.update(registrationId, { status: "cancelled" });
 
       if (reg.ticketId) {

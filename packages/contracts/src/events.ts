@@ -38,6 +38,7 @@ export const TicketTypeSchema = z.object({
   price: z.number().min(0),
   quantity: z.number().int().min(0).nullable().optional(),
   unlimited: z.boolean().default(false),
+  hasRegistrationsOrPayments: z.boolean().optional(),
 });
 export type TicketType = z.infer<typeof TicketTypeSchema>;
 

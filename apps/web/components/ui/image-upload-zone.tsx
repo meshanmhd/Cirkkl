@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Upload, X } from "lucide-react";
+import { ImageCropModal } from "@/components/ui/image-crop-modal";
 import {
   formatFileSize,
   IMAGE_ACCEPT,
@@ -14,6 +15,13 @@ export interface ImageZoneValue {
   preview: string | null;
 }
 
+export interface ImageZoneCropConfig {
+  aspectRatio: number;
+  targetWidth: number;
+  targetHeight: number;
+  baseFileName: string;
+}
+
 export function ImageUploadZone({
   label,
   hint,
@@ -22,6 +30,7 @@ export function ImageUploadZone({
   onChange,
   required,
   maxBytes = 8 * MB,
+  crop,
 }: {
   label: string;
   hint: string;
@@ -30,10 +39,12 @@ export function ImageUploadZone({
   onChange: (v: ImageZoneValue) => void;
   required?: boolean;
   maxBytes?: number;
+  crop?: ImageZoneCropConfig;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [localError, setLocalError] = useState("");
+  const [pendingCropUrl, setPendingCropUrl] = useState<string | null>(null);
 
   const maxMb = Number.isInteger(maxBytes / MB) ? maxBytes / MB : (maxBytes / MB).toFixed(1);
 
@@ -45,7 +56,13 @@ export function ImageUploadZone({
       return;
     }
     setLocalError("");
-    onChange({ file, preview: URL.createObjectURL(file) });
+    const previewUrl = URL.createObjectURL(file);
+    if (crop) {
+      if (pendingCropUrl) URL.revokeObjectURL(pendingCropUrl);
+      setPendingCropUrl(previewUrl);
+      return;
+    }
+    onChange({ file, preview: previewUrl });
   };
 
   return (
@@ -128,6 +145,26 @@ export function ImageUploadZone({
       </div>
       {localError && (
         <p className="mt-1.5 text-[12px] font-medium text-red-600">{localError}</p>
+      )}
+      {crop && (
+        <ImageCropModal
+          key={pendingCropUrl || "closed"}
+          open={Boolean(pendingCropUrl)}
+          sourceUrl={pendingCropUrl}
+          aspectRatio={crop.aspectRatio}
+          targetWidth={crop.targetWidth}
+          targetHeight={crop.targetHeight}
+          baseFileName={crop.baseFileName}
+          onCancel={() => {
+            if (pendingCropUrl) URL.revokeObjectURL(pendingCropUrl);
+            setPendingCropUrl(null);
+          }}
+          onApply={(croppedFile, previewUrl) => {
+            if (pendingCropUrl) URL.revokeObjectURL(pendingCropUrl);
+            setPendingCropUrl(null);
+            onChange({ file: croppedFile, preview: previewUrl });
+          }}
+        />
       )}
     </div>
   );
