@@ -5,10 +5,17 @@ import { useRouter } from "next/navigation";
 import { isValidPhoneNumber } from "libphonenumber-js";
 import {
   Building2, Mail, Phone, Globe, MapPin, Upload, X, Eye, Check, Loader2,
-  Compass, Share2, Camera, Crop, Info, Target, Lightbulb, ArrowUpRight, Pencil
+  Compass, Share2, Crop, Info, ArrowUpRight, MoreHorizontal
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { ImageCropModal } from "@/components/ui/image-crop-modal";
 import { api, getErrorMessage, OrgAbout } from "@/lib/api";
@@ -115,11 +122,13 @@ function SectionCard({
   id,
   title,
   optional,
+  action,
   children,
 }: {
   id: string;
   title: string;
   optional?: boolean;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -131,6 +140,7 @@ function SectionCard({
             {optional && <span className="text-[12px] font-normal text-[#9E9EA7] ml-1.5">(Optional)</span>}
           </h2>
         </div>
+        {action && <div className="flex items-center gap-2 shrink-0">{action}</div>}
       </div>
       <div className="p-6 flex flex-col gap-5 min-w-0">{children}</div>
     </div>
@@ -308,7 +318,11 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
   const [logoDragOver, setLogoDragOver] = useState(false);
   const [bannerDragOver, setBannerDragOver] = useState(false);
 
+  const [editActiveSection, setEditActiveSection] = useState("basic");
+
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const editSectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const editScrollContainerRef = useRef<HTMLDivElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -323,7 +337,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
   }, []);
 
   useEffect(() => {
-    if (previewOpen || cropSession) {
+    if (isEditing || previewOpen || cropSession) {
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "";
@@ -331,7 +345,7 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
     return () => {
       document.body.style.overflow = "";
     };
-  }, [previewOpen, cropSession]);
+  }, [isEditing, previewOpen, cropSession]);
 
   useEffect(() => {
     let rafId = 0;
@@ -576,120 +590,54 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
     setIsEditing(false);
   }
 
-  const inputCls = isEditing
-    ? "h-11 w-full px-4 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] shadow-none focus-visible:ring-0 focus:outline-none focus:border-[#9E9EA7] transition-colors"
-    : "h-11 w-full px-4 rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] text-[14px] text-[#111111] placeholder:text-[#9E9EA7] shadow-none focus-visible:ring-0 focus:outline-none cursor-default disabled:opacity-100";
-  const textareaCls = isEditing
-    ? "w-full px-4 py-3 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] focus:outline-none focus:border-[#9E9EA7] transition-colors resize-y overflow-hidden leading-relaxed"
-    : "w-full px-4 py-3 rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] text-[14px] text-[#111111] placeholder:text-[#9E9EA7] focus:outline-none resize-none overflow-hidden leading-relaxed cursor-default";
+  const inputCls =
+    "h-11 w-full px-4 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] shadow-none focus-visible:ring-0 focus:outline-none focus:border-[#9E9EA7] transition-colors";
+  const textareaCls =
+    "w-full px-4 py-3 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] placeholder:text-[#9E9EA7] focus:outline-none focus:border-[#9E9EA7] transition-colors resize-y overflow-hidden leading-relaxed";
 
   const activeSocials = SOCIAL_FIELDS.filter((s) => Boolean(form[s.key]?.trim()));
 
-  const renderActionButtons = (mobile = false) => (
-    <>
-      <button
-        type="button"
-        onClick={() => setPreviewOpen(true)}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all ${
-          mobile ? "h-10 w-full px-3" : "px-3 py-1.5 rounded-[8px]"
-        }`}
-      >
-        <Eye size={13} />
-        Preview
-      </button>
-      {isEditing ? (
-        <>
-          <button
-            type="button"
-            onClick={handleCancelEdit}
-            disabled={saving}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all disabled:opacity-50 ${
-              mobile ? "h-10 w-full px-3" : "px-3 py-1.5 rounded-[8px]"
-            }`}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className={`inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 disabled:opacity-50 ${
-              mobile ? "h-10 w-full px-3 rounded-[10px] col-span-2" : "px-3.5 py-1.5 rounded-[8px]"
-            }`}
-            style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
-          >
-            {saving ? (
-              <>
-                <Loader2 size={13} className="animate-spin" />
-                Saving...
-              </>
-            ) : (
-              "Save Changes"
-            )}
-          </button>
-        </>
-      ) : (
-        <>
-          {savedNotice && !mobile && (
-            <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[#4d6208] mr-1">
-              <Check size={13} />
-              Saved
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setSavedNotice(false);
-              setIsEditing(true);
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 ${
-              mobile ? "h-10 w-full px-3 rounded-[10px]" : "px-3.5 py-1.5 rounded-[8px]"
-            }`}
-            style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
-          >
-            <Pencil size={13} />
-            Edit
-          </button>
-        </>
-      )}
-    </>
-  );
+  const previewShortDescription =
+    form.tagline.trim() ||
+    form.description.trim() ||
+    "Community organisation on Cirkkl.";
+
+  const previewMetaLine = [form.category, form.location]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+    .join(" | ");
+
+  const previewSocialItems = [
+    form.website.trim()
+      ? {
+          key: "website",
+          label: "Website",
+          url: form.website,
+          color: "#111111",
+          icon: <Globe size={16} strokeWidth={1.75} />,
+        }
+      : null,
+    ...activeSocials.map((s) => ({
+      key: s.key,
+      label: s.label,
+      url: form[s.key],
+      color: s.color,
+      icon: s.icon,
+    })),
+  ].filter(Boolean) as Array<{
+    key: string;
+    label: string;
+    url: string;
+    color: string;
+    icon: React.ReactNode;
+  }>;
 
   return (
-    <div className="min-h-screen w-full min-w-0 bg-[#F7F7F8] flex flex-col items-center lg:-mt-8">
-      {/* Sticky Topbar (Desktop) */}
-      <div className="hidden lg:block sticky top-[56px] z-20 w-full max-w-7xl mx-auto px-0 sm:px-2 pt-6 pb-2 bg-[#F7F7F8]">
-        <div className="bg-white rounded-[20px] border border-[#E5E5EA] px-4 h-[64px] flex items-center justify-end gap-2 shadow-sm">
-          <div className="flex items-center gap-2 shrink-0">
-            {renderActionButtons(false)}
-          </div>
-        </div>
-        {error && (
-          <div className="mt-2 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-[13px] font-medium flex items-center justify-between gap-3">
-            <span>{error}</span>
-            <button type="button" onClick={() => setError("")} className="text-red-500 hover:text-red-700">
-              <X size={14} />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Mobile Validation Error Banner (only renders when error exists) */}
-      {error && (
-        <div className="lg:hidden sticky top-[56px] z-20 w-full max-w-7xl mx-auto pt-4 bg-[#F7F7F8]">
-          <div className="px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-[13px] font-medium flex items-center justify-between gap-3 shadow-sm">
-            <span>{error}</span>
-            <button type="button" onClick={() => setError("")} className="text-red-500 hover:text-red-700 shrink-0">
-              <X size={14} />
-            </button>
-          </div>
-        </div>
-      )}
-
+    <div className="min-h-screen w-full min-w-0 bg-[#F7F7F8] flex flex-col items-center">
       {/* Main Content: Profile-style 30% Sticky Sidebar + 70% Section Cards */}
-      <div className="flex flex-col lg:flex-row gap-5 lg:gap-6 max-w-7xl mx-auto w-full px-0 sm:px-2 lg:pt-3 pb-4 lg:pb-20 items-start min-w-0">
+      <div className="flex flex-col lg:flex-row gap-5 lg:gap-6 max-w-7xl mx-auto w-full px-0 sm:px-2 lg:pt-2 pb-4 lg:pb-20 items-start min-w-0">
         {/* Left 30%: Sticky Identity Card + Nav */}
-        <aside className="w-full lg:w-[30%] shrink-0 lg:sticky lg:top-[138px] flex flex-col gap-4">
+        <aside className="w-full lg:w-[30%] shrink-0 lg:sticky lg:top-[80px] flex flex-col gap-4">
           <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
             {/* Mini Banner */}
             <div className="h-24 w-full bg-[#F5F5F7] relative border-b border-[#E5E5EA]">
@@ -711,16 +659,6 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                       {getInitials(form.name)}
                     </AvatarFallback>
                   </Avatar>
-                  {isEditing && (
-                    <button
-                      type="button"
-                      onClick={() => logoInputRef.current?.click()}
-                      title="Upload logo"
-                      className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white border border-[#E5E5EA] flex items-center justify-center text-[#111111] shadow-sm hover:bg-[#F5F5F7] transition-colors"
-                    >
-                      <Camera size={11} />
-                    </button>
-                  )}
                 </div>
                 {form.category && (
                   <span className="translate-y-2 px-2.5 py-1 rounded-lg bg-[#cfe467]/30 text-[#111111] text-[11px] font-semibold">
@@ -767,51 +705,365 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
           </div>
         </aside>
 
-        {/* Right 70%: Section Cards */}
+        {/* Right 70%: Section Cards (View Mode) */}
         <div className="flex-1 min-w-0 flex flex-col gap-5 w-full">
           {/* 1. Basic Information */}
           <div ref={(el) => { sectionRefs.current["basic"] = el; }}>
-            <SectionCard id="basic" title="Basic Information">
+            <SectionCard
+              id="basic"
+              title="Basic Information"
+              action={
+                <>
+                  {savedNotice && (
+                    <span className="hidden sm:inline-flex items-center gap-1 text-[12px] font-medium text-[#4d6208] mr-1">
+                      <Check size={13} />
+                      Saved
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewOpen(true)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-[8px] border border-[#E5E5EA] px-3 py-1.5 text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all"
+                  >
+                    <Eye size={13} />
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSavedNotice(false);
+                      setError("");
+                      setMediaError("");
+                      setEditActiveSection("basic");
+                      setIsEditing(true);
+                    }}
+                    className="inline-flex items-center justify-center rounded-[8px] px-3.5 py-1.5 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90"
+                    style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+                  >
+                    Edit
+                  </button>
+                </>
+              }
+            >
               <TwoCol>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Organization Name <span className="text-red-500">*</span>
+                    Organization Name
                   </label>
-                  <Input
-                    value={form.name}
-                    disabled={!isEditing}
-                    readOnly={!isEditing}
-                    onChange={(e) => setField("name", e.target.value)}
-                    placeholder="e.g. IEEE Student Branch"
-                    className={inputCls}
-                  />
+                  <p className="text-[14px] font-medium text-[#111111]">
+                    {form.name || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                  </p>
                 </div>
 
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Organization Category <span className="text-red-500">*</span>
+                    Organization Category
                   </label>
-                  <select
-                    value={form.category}
-                    disabled={!isEditing}
-                    onChange={(e) => setField("category", e.target.value)}
-                    className={`${inputCls} ${!isEditing ? "appearance-none" : ""}`}
-                  >
-                    {ORG_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                  <p className="text-[14px] font-medium text-[#111111]">
+                    {form.category || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                  </p>
                 </div>
               </TwoCol>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[12px] font-semibold text-[#6E6E73]">
+                  Tagline
+                </label>
+                <p className="text-[14px] text-[#111111] leading-relaxed">
+                  {form.tagline || <span className="text-[#9E9EA7] italic">Not set</span>}
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[12px] font-semibold text-[#6E6E73]">
+                  Description
+                </label>
+                <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
+                  {form.description || <span className="text-[#9E9EA7] italic">No description added yet.</span>}
+                </p>
+              </div>
+
+              <GroupDivider label="Brand Media" />
+
+              <div className="flex flex-col gap-6">
+                {/* Banner */}
+                <div className="flex flex-col gap-2 min-w-0">
                   <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Short Description / Tagline <span className="text-red-500">*</span>
+                    Cover Banner
                   </label>
-                  {isEditing && (
+                  {banner.preview ? (
+                    <div
+                      style={{ aspectRatio: `${BANNER_ASPECT}` }}
+                      className="w-full rounded-2xl overflow-hidden bg-[#F7F7F8]"
+                    >
+                      <img src={banner.preview} alt="Organization banner" className="w-full h-full object-cover" />
+                    </div>
+                  ) : (
+                    <p className="text-[13px] text-[#9E9EA7] italic">No cover banner uploaded.</p>
+                  )}
+                </div>
+
+                {/* Logo */}
+                <div className="flex flex-col gap-2">
+                  <label className="text-[12px] font-semibold text-[#6E6E73]">
+                    Logo
+                  </label>
+                  {logo.preview ? (
+                    <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-2xl overflow-hidden bg-[#F7F7F8]">
+                      <img src={logo.preview} alt="Organization logo" className="w-full h-full object-cover" />
+                    </div>
+                  ) : (
+                    <p className="text-[13px] text-[#9E9EA7] italic">No logo uploaded.</p>
+                  )}
+                </div>
+              </div>
+            </SectionCard>
+          </div>
+
+          {/* 2. Contact Information */}
+          <div ref={(el) => { sectionRefs.current["contact"] = el; }}>
+            <SectionCard id="contact" title="Contact Information">
+              <TwoCol>
+                <div className="flex flex-col gap-2">
+                  <label className="text-[12px] font-semibold text-[#6E6E73]">
+                    Email
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                      <Mail size={15} className="text-[#6E6E73]" />
+                    </div>
+                    <p className="text-[14px] font-medium text-[#111111] break-all">
+                      {form.contactEmail || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <label className="text-[12px] font-semibold text-[#6E6E73]">
+                    Phone
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                      <Phone size={15} className="text-[#6E6E73]" />
+                    </div>
+                    <p className="text-[14px] font-medium text-[#111111]">
+                      {form.phone || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <label className="text-[12px] font-semibold text-[#6E6E73]">
+                    Website
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                      <Globe size={15} className="text-[#6E6E73]" />
+                    </div>
+                    <p className="text-[14px] font-medium text-[#111111] break-all">
+                      {form.website || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <label className="text-[12px] font-semibold text-[#6E6E73]">
+                    Location
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                      <MapPin size={15} className="text-[#6E6E73]" />
+                    </div>
+                    <p className="text-[14px] font-medium text-[#111111]">
+                      {form.location || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                    </p>
+                  </div>
+                </div>
+              </TwoCol>
+            </SectionCard>
+          </div>
+
+          {/* 3. Social Media Links */}
+          <div ref={(el) => { sectionRefs.current["social"] = el; }}>
+            <SectionCard id="social" title="Social Media Links">
+              {activeSocials.length === 0 ? (
+                <p className="text-[13px] text-[#9E9EA7] italic">No social media links added yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {activeSocials.map(({ key, label, icon, color }) => (
+                    <a
+                      key={key}
+                      href={normalizeUrl(form[key])}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-3 group min-w-0"
+                    >
+                      <div
+                        className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0"
+                        style={{ color }}
+                      >
+                        {icon}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-semibold text-[#6E6E73]">{label}</p>
+                        <p className="text-[13px] font-medium text-[#111111] truncate group-hover:underline">
+                          {form[key].replace(/^https?:\/\/(www\.)?/i, "")}
+                        </p>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </SectionCard>
+          </div>
+
+          {/* 4. Mission & Vision */}
+          <div ref={(el) => { sectionRefs.current["mission"] = el; }}>
+            <SectionCard id="mission" title="Mission & Vision">
+              <div className="flex flex-col gap-5">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[12px] font-semibold text-[#6E6E73]">
+                    Mission
+                  </label>
+                  <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
+                    {form.mission || <span className="text-[#9E9EA7] italic">No mission statement added yet.</span>}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[12px] font-semibold text-[#6E6E73]">
+                    Vision
+                  </label>
+                  <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
+                    {form.vision || <span className="text-[#9E9EA7] italic">No vision statement added yet.</span>}
+                  </p>
+                </div>
+              </div>
+            </SectionCard>
+          </div>
+        </div>
+      </div>
+
+      {/* Edit About Popup Modal */}
+      {isEditing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
+          <div
+            className="absolute inset-0 bg-black/45 backdrop-blur-sm"
+            onClick={() => {
+              if (!saving) handleCancelEdit();
+            }}
+          />
+          <div className="relative w-[96vw] max-w-5xl h-[92vh] bg-[#F7F7F8] rounded-[24px] border border-[#E5E5EA] shadow-lg flex flex-col overflow-hidden">
+            {/* Edit Modal Scrollable Content */}
+            <div
+              ref={editScrollContainerRef}
+              onScroll={() => {
+                const container = editScrollContainerRef.current;
+                if (!container) return;
+                const containerTop = container.getBoundingClientRect().top;
+                const atBottom =
+                  container.scrollTop + container.clientHeight >= container.scrollHeight - 24;
+                if (atBottom) {
+                  const lastId = SECTIONS[SECTIONS.length - 1]?.id;
+                  if (lastId) setEditActiveSection(lastId);
+                  return;
+                }
+                let current = SECTIONS[0].id;
+                for (const { id } of SECTIONS) {
+                  const el = editSectionRefs.current[id];
+                  if (!el) continue;
+                  if (el.getBoundingClientRect().top - containerTop <= 120) {
+                    current = id;
+                  }
+                }
+                setEditActiveSection(current);
+              }}
+              className="flex-1 overflow-y-auto p-4 sm:p-6"
+            >
+              <div className="flex flex-col lg:flex-row gap-5 items-start">
+                {/* Side Navigation */}
+                <aside className="w-full lg:w-[220px] shrink-0 lg:sticky lg:top-0">
+                  <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-2 flex lg:flex-col gap-1 overflow-x-auto">
+                    {SECTIONS.map(({ id, label }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setEditActiveSection(id);
+                          editSectionRefs.current[id]?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}
+                        className={`flex items-center px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all text-left whitespace-nowrap ${
+                          editActiveSection === id
+                            ? "text-[#111111] shadow-sm"
+                            : "text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7]"
+                        }`}
+                        style={
+                          editActiveSection === id
+                            ? { background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" }
+                            : {}
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </aside>
+
+                {/* Right: Editable Section Cards */}
+                <div className="flex-1 min-w-0 flex flex-col gap-5 w-full">
+                  {error && (
+                    <div className="px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-[13px] font-medium flex items-center justify-between gap-3">
+                      <span>{error}</span>
+                      <button type="button" onClick={() => setError("")} className="text-red-500 hover:text-red-700 shrink-0">
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 1. Basic Information */}
+                  <div ref={(el) => { editSectionRefs.current["basic"] = el; }} className="scroll-mt-4">
+                    <SectionCard id="edit-basic" title="Basic Information">
+                <TwoCol>
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Organization Name <span className="text-red-500">*</span>
+                    </label>
+                    <Input
+                      value={form.name}
+                      onChange={(e) => setField("name", e.target.value)}
+                      placeholder="e.g. IEEE Student Branch"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Organization Category <span className="text-red-500">*</span>
+                    </label>
+                    <Select
+                      value={form.category}
+                      onValueChange={(v) => {
+                        if (v) setField("category", v);
+                      }}
+                    >
+                      <SelectTrigger className="h-11 w-full px-4 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-[#111111] shadow-none focus-visible:ring-0 focus-visible:border-[#9E9EA7]">
+                        <SelectValue placeholder="Select category" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-xl border-[#E5E5EA] bg-white">
+                        {ORG_CATEGORIES.map((cat) => (
+                          <SelectItem key={cat} value={cat} className="focus:bg-[#F5F5F7]">
+                            {cat}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </TwoCol>
+
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Short Description / Tagline <span className="text-red-500">*</span>
+                    </label>
                     <span
                       className={`text-[11px] font-medium tabular-nums ${
                         form.tagline.length >= TAGLINE_MAX_LENGTH
@@ -823,25 +1075,21 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     >
                       {form.tagline.length} / {TAGLINE_MAX_LENGTH}
                     </span>
-                  )}
+                  </div>
+                  <Input
+                    value={form.tagline}
+                    maxLength={TAGLINE_MAX_LENGTH}
+                    onChange={(e) => setField("tagline", e.target.value.slice(0, TAGLINE_MAX_LENGTH))}
+                    placeholder="A crisp one-line summary of your community or club"
+                    className={inputCls}
+                  />
                 </div>
-                <Input
-                  value={form.tagline}
-                  disabled={!isEditing}
-                  readOnly={!isEditing}
-                  maxLength={TAGLINE_MAX_LENGTH}
-                  onChange={(e) => setField("tagline", e.target.value.slice(0, TAGLINE_MAX_LENGTH))}
-                  placeholder="A crisp one-line summary of your community or club"
-                  className={inputCls}
-                />
-              </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Full Description <span className="text-red-500">*</span>
-                  </label>
-                  {isEditing && (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Full Description <span className="text-red-500">*</span>
+                    </label>
                     <span
                       className={`text-[11px] font-medium tabular-nums ${
                         form.description.length >= DESCRIPTION_MAX_LENGTH
@@ -853,81 +1101,74 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                     >
                       {form.description.length} / {DESCRIPTION_MAX_LENGTH}
                     </span>
-                  )}
-                </div>
-                <AutoTextarea
-                  minHeight={112}
-                  disabled={!isEditing}
-                  maxLength={DESCRIPTION_MAX_LENGTH}
-                  value={form.description}
-                  onChange={(val) => setField("description", val.slice(0, DESCRIPTION_MAX_LENGTH))}
-                  placeholder="Tell students and attendees about your organisation, what events you host, and who can join..."
-                  className={textareaCls}
-                />
-              </div>
-
-              <GroupDivider label="Brand Media" />
-              {mediaError && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-[12px] font-medium flex items-center justify-between gap-3">
-                  <span>{mediaError}</span>
-                  <button type="button" onClick={() => setMediaError("")} className="text-red-500 hover:text-red-700 shrink-0">
-                    <X size={13} />
-                  </button>
-                </div>
-              )}
-
-              <div className="flex flex-col gap-6">
-                {/* Banner Upload — full card width */}
-                <div className="flex flex-col gap-2 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <label className="text-[12px] font-semibold text-[#6E6E73]">
-                        Cover / Banner Image <span className="text-red-500">*</span>
-                      </label>
-                      <MediaSpecTooltip text={IMAGE_PRESETS.orgBanner.recommendedText} />
-                    </div>
-                    {banner.file && (
-                      <span className="text-[10px] font-medium text-[#6E6E73]">
-                        {formatFileSize(banner.file.size)}
-                      </span>
-                    )}
                   </div>
-                  <input
-                    ref={bannerInputRef}
-                    type="file"
-                    accept={IMAGE_ACCEPT}
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      handleSelectImageFile("banner", file);
-                    }}
+                  <AutoTextarea
+                    minHeight={112}
+                    maxLength={DESCRIPTION_MAX_LENGTH}
+                    value={form.description}
+                    onChange={(val) => setField("description", val.slice(0, DESCRIPTION_MAX_LENGTH))}
+                    placeholder="Tell students and attendees about your organisation, what events you host, and who can join..."
+                    className={textareaCls}
                   />
-                  <div
-                    onClick={() => isEditing && bannerInputRef.current?.click()}
-                    onDragOver={(e) => {
-                      if (!isEditing) return;
-                      e.preventDefault();
-                      setBannerDragOver(true);
-                    }}
-                    onDragLeave={() => setBannerDragOver(false)}
-                    onDrop={(e) => {
-                      if (!isEditing) return;
-                      e.preventDefault();
-                      setBannerDragOver(false);
-                      handleSelectImageFile("banner", e.dataTransfer.files?.[0]);
-                    }}
-                    style={{ aspectRatio: `${BANNER_ASPECT}` }}
-                    className={`relative w-full rounded-2xl border-2 bg-[#F7F7F8] overflow-hidden transition-colors flex flex-col items-center justify-center group ${
-                      isEditing
-                        ? `border-dashed cursor-pointer ${bannerDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"}`
-                        : "border-solid border-[#EFEFF2] cursor-default"
-                    }`}
-                  >
-                    {banner.preview ? (
-                      <>
-                        <img src={banner.preview} alt="Organization banner" className="w-full h-full object-cover" />
-                        {isEditing && (
+                </div>
+
+                <GroupDivider label="Brand Media" />
+                {mediaError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-[12px] font-medium flex items-center justify-between gap-3">
+                    <span>{mediaError}</span>
+                    <button type="button" onClick={() => setMediaError("")} className="text-red-500 hover:text-red-700 shrink-0">
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-6">
+                  {/* Banner Upload */}
+                  <div className="flex flex-col gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <label className="text-[12px] font-semibold text-[#6E6E73]">
+                          Cover / Banner Image <span className="text-red-500">*</span>
+                        </label>
+                        <MediaSpecTooltip text={IMAGE_PRESETS.orgBanner.recommendedText} />
+                      </div>
+                      {banner.file && (
+                        <span className="text-[10px] font-medium text-[#6E6E73]">
+                          {formatFileSize(banner.file.size)}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      ref={bannerInputRef}
+                      type="file"
+                      accept={IMAGE_ACCEPT}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        handleSelectImageFile("banner", file);
+                      }}
+                    />
+                    <div
+                      onClick={() => bannerInputRef.current?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setBannerDragOver(true);
+                      }}
+                      onDragLeave={() => setBannerDragOver(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setBannerDragOver(false);
+                        handleSelectImageFile("banner", e.dataTransfer.files?.[0]);
+                      }}
+                      style={{ aspectRatio: `${BANNER_ASPECT}` }}
+                      className={`relative w-full rounded-2xl border-2 border-dashed cursor-pointer bg-[#F7F7F8] overflow-hidden transition-colors flex flex-col items-center justify-center group ${
+                        bannerDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"
+                      }`}
+                    >
+                      {banner.preview ? (
+                        <>
+                          <img src={banner.preview} alt="Organization banner" className="w-full h-full object-cover" />
                           <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
                             <button
                               type="button"
@@ -965,281 +1206,283 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                               <X size={13} />
                             </button>
                           </div>
-                        )}
-                      </>
-                    ) : (
-                      <div className={`flex flex-col items-center gap-1.5 text-[#6E6E73] px-4 text-center ${isEditing ? "group-hover:text-[#111111]" : ""}`}>
-                        <Upload size={22} className="opacity-60" />
-                        <span className="text-[13px] font-medium">
-                          {isEditing ? "Upload or drag & drop Cover Banner" : "No cover banner uploaded"}
-                        </span>
-                        {isEditing && (
+                        </>
+                      ) : (
+                        <div className="flex flex-col items-center gap-1.5 text-[#6E6E73] px-4 text-center group-hover:text-[#111111]">
+                          <Upload size={22} className="opacity-60" />
+                          <span className="text-[13px] font-medium">
+                            Upload or drag & drop Cover Banner
+                          </span>
                           <span className="text-[11px] opacity-70">1600 × 500 px · Crop & frame after upload</span>
-                        )}
-                      </div>
-                    )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                {/* Logo / Profile Picture Upload — single card */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <label className="text-[12px] font-semibold text-[#6E6E73]">
-                      Organization Logo <span className="text-red-500">*</span>
-                    </label>
-                    <MediaSpecTooltip text={IMAGE_PRESETS.orgLogo.recommendedText} />
-                  </div>
-                  <input
-                    ref={logoInputRef}
-                    type="file"
-                    accept={IMAGE_ACCEPT}
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      handleSelectImageFile("logo", file);
-                    }}
-                  />
-                  <div
-                    onClick={() => isEditing && logoInputRef.current?.click()}
-                    onDragOver={(e) => {
-                      if (!isEditing) return;
-                      e.preventDefault();
-                      setLogoDragOver(true);
-                    }}
-                    onDragLeave={() => setLogoDragOver(false)}
-                    onDrop={(e) => {
-                      if (!isEditing) return;
-                      e.preventDefault();
-                      setLogoDragOver(false);
-                      handleSelectImageFile("logo", e.dataTransfer.files?.[0]);
-                    }}
-                    className={`relative w-36 h-36 sm:w-40 sm:h-40 rounded-2xl border-2 bg-[#F7F7F8] overflow-hidden transition-colors flex flex-col items-center justify-center group ${
-                      isEditing
-                        ? `border-dashed cursor-pointer ${logoDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"}`
-                        : "border-solid border-[#EFEFF2] cursor-default"
-                    }`}
-                  >
-                    {logo.preview ? (
-                      <>
-                        <img src={logo.preview} alt="Organization logo" className="w-full h-full object-cover" />
-                        {isEditing && (
-                          <>
-                            <div className="absolute top-2 right-2 flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const src = logoOriginalUrl || logo.preview;
-                                  if (src) setCropSession({ target: "logo", sourceUrl: src });
-                                }}
-                                title="Frame logo"
-                                className="h-7 px-2 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
-                              >
-                                <Crop size={11} />
-                                Frame
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setLogo({ file: null, preview: null, removed: true });
-                                  setLogoOriginalUrl(null);
-                                }}
-                                aria-label="Remove logo"
-                                className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/85 transition-colors"
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
+                  {/* Logo Upload */}
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[12px] font-semibold text-[#6E6E73]">
+                        Organization Logo <span className="text-red-500">*</span>
+                      </label>
+                      <MediaSpecTooltip text={IMAGE_PRESETS.orgLogo.recommendedText} />
+                    </div>
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept={IMAGE_ACCEPT}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        handleSelectImageFile("logo", file);
+                      }}
+                    />
+                    <div
+                      onClick={() => logoInputRef.current?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setLogoDragOver(true);
+                      }}
+                      onDragLeave={() => setLogoDragOver(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setLogoDragOver(false);
+                        handleSelectImageFile("logo", e.dataTransfer.files?.[0]);
+                      }}
+                      className={`relative w-36 h-36 sm:w-40 sm:h-40 rounded-2xl border-2 border-dashed cursor-pointer bg-[#F7F7F8] overflow-hidden transition-colors flex flex-col items-center justify-center group ${
+                        logoDragOver ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:border-[#cfe467]"
+                      }`}
+                    >
+                      {logo.preview ? (
+                        <>
+                          <img src={logo.preview} alt="Organization logo" className="w-full h-full object-cover" />
+                          <div className="absolute top-2 right-2 flex items-center gap-1">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                logoInputRef.current?.click();
+                                const src = logoOriginalUrl || logo.preview;
+                                if (src) setCropSession({ target: "logo", sourceUrl: src });
                               }}
-                              className="absolute bottom-2 left-2 right-2 h-7 rounded-lg bg-black/65 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1"
+                              title="Frame logo"
+                              className="h-7 px-2 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1 hover:bg-black/85 transition-colors"
                             >
-                              <Upload size={11} />
-                              Replace
+                              <Crop size={11} />
+                              Frame
                             </button>
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      <div className={`flex flex-col items-center gap-1 text-[#6E6E73] px-3 text-center ${isEditing ? "group-hover:text-[#111111]" : ""}`}>
-                        <Upload size={18} className="opacity-60" />
-                        <span className="text-[12px] font-medium">
-                          {isEditing ? "Upload Logo" : "No logo"}
-                        </span>
-                        {isEditing && <span className="text-[10px] opacity-65">1:1 Square</span>}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLogo({ file: null, preview: null, removed: true });
+                                setLogoOriginalUrl(null);
+                              }}
+                              aria-label="Remove logo"
+                              className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/85 transition-colors"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              logoInputRef.current?.click();
+                            }}
+                            className="absolute bottom-2 left-2 right-2 h-7 rounded-lg bg-black/65 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1"
+                          >
+                            <Upload size={11} />
+                            Replace
+                          </button>
+                        </>
+                      ) : (
+                        <div className="flex flex-col items-center gap-1 text-[#6E6E73] px-3 text-center group-hover:text-[#111111]">
+                          <Upload size={18} className="opacity-60" />
+                          <span className="text-[12px] font-medium">Upload Logo</span>
+                          <span className="text-[10px] opacity-65">1:1 Square</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </SectionCard>
+                  </div>
+
+              {/* 2. Contact Information */}
+                  <div ref={(el) => { editSectionRefs.current["contact"] = el; }} className="scroll-mt-4">
+              <SectionCard id="edit-contact" title="Contact Information">
+                <TwoCol>
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Official Email Address <span className="text-red-500">*</span>
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                        <Mail size={15} className="text-[#6E6E73]" />
                       </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </SectionCard>
-          </div>
-
-          {/* 2. Contact Information */}
-          <div ref={(el) => { sectionRefs.current["contact"] = el; }}>
-            <SectionCard id="contact" title="Contact Information">
-              <TwoCol>
-                <div className="flex flex-col gap-2">
-                  <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Official Email Address <span className="text-red-500">*</span>
-                  </label>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                      <Mail size={15} className="text-[#6E6E73]" />
-                    </div>
-                    <Input
-                      type="email"
-                      value={form.contactEmail}
-                      disabled={!isEditing}
-                      readOnly={!isEditing}
-                      onChange={(e) => setField("contactEmail", e.target.value)}
-                      placeholder="contact@yourorg.edu"
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Contact Number <span className="text-red-500">*</span>
-                  </label>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                      <Phone size={15} className="text-[#6E6E73]" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <PhoneInput
-                        value={form.phone}
-                        disabled={!isEditing}
-                        readOnly={!isEditing}
-                        onChange={(val) => setField("phone", val)}
-                        placeholder="+91 00000 00000"
-                        className="h-11"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Website URL <span className="text-red-500">*</span>
-                  </label>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                      <Globe size={15} className="text-[#6E6E73]" />
-                    </div>
-                    <Input
-                      type="url"
-                      value={form.website}
-                      disabled={!isEditing}
-                      readOnly={!isEditing}
-                      onChange={(e) => setField("website", e.target.value)}
-                      placeholder="https://yourorg.com"
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Location / Address <span className="text-[#9E9EA7] font-normal">(Optional)</span>
-                  </label>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                      <MapPin size={15} className="text-[#6E6E73]" />
-                    </div>
-                    <Input
-                      value={form.location}
-                      disabled={!isEditing}
-                      readOnly={!isEditing}
-                      onChange={(e) => setField("location", e.target.value)}
-                      placeholder="e.g. Block B, Main Campus, Kochi"
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-              </TwoCol>
-            </SectionCard>
-          </div>
-
-          {/* 3. Social Media Links */}
-          <div ref={(el) => { sectionRefs.current["social"] = el; }}>
-            <SectionCard id="social" title="Social Media Links" optional>
-              <div className="flex flex-col gap-4">
-                {SOCIAL_FIELDS.map(({ key, label, placeholder, icon, color }) => (
-                  <div key={key} className="flex items-center gap-3">
-                    <div
-                      className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0"
-                      style={{ color }}
-                    >
-                      {icon}
-                    </div>
-                    <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-[110px_1fr] items-center gap-2 sm:gap-4">
-                      <label className="text-[13px] font-semibold text-[#111111]">
-                        {label}
-                      </label>
                       <Input
-                        type="url"
-                        value={form[key]}
-                        disabled={!isEditing}
-                        readOnly={!isEditing}
-                        onChange={(e) => setField(key, e.target.value)}
-                        placeholder={placeholder}
+                        type="email"
+                        value={form.contactEmail}
+                        onChange={(e) => setField("contactEmail", e.target.value)}
+                        placeholder="contact@yourorg.edu"
                         className={inputCls}
                       />
                     </div>
                   </div>
-                ))}
-              </div>
-            </SectionCard>
-          </div>
 
-          {/* 4. Mission & Vision */}
-          <div ref={(el) => { sectionRefs.current["mission"] = el; }}>
-            <SectionCard id="mission" title="Mission & Vision" optional>
-              <div className="flex flex-col gap-5">
-                <div className="flex flex-col gap-2">
-                  <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Mission Statement
-                  </label>
-                  <AutoTextarea
-                    minHeight={108}
-                    disabled={!isEditing}
-                    value={form.mission}
-                    onChange={(val) => setField("mission", val)}
-                    placeholder="What drives your organisation today..."
-                    className={textareaCls}
-                  />
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Contact Number <span className="text-red-500">*</span>
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                        <Phone size={15} className="text-[#6E6E73]" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <PhoneInput
+                          value={form.phone}
+                          onChange={(val) => setField("phone", val)}
+                          placeholder="+91 00000 00000"
+                          className="h-11"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Website URL <span className="text-red-500">*</span>
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                        <Globe size={15} className="text-[#6E6E73]" />
+                      </div>
+                      <Input
+                        type="url"
+                        value={form.website}
+                        onChange={(e) => setField("website", e.target.value)}
+                        placeholder="https://yourorg.com"
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Location / Address <span className="text-[#9E9EA7] font-normal">(Optional)</span>
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0">
+                        <MapPin size={15} className="text-[#6E6E73]" />
+                      </div>
+                      <Input
+                        value={form.location}
+                        onChange={(e) => setField("location", e.target.value)}
+                        placeholder="e.g. Block B, Main Campus, Kochi"
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                </TwoCol>
+              </SectionCard>
+                  </div>
+
+              {/* 3. Social Media Links */}
+                  <div ref={(el) => { editSectionRefs.current["social"] = el; }} className="scroll-mt-4">
+              <SectionCard id="edit-social" title="Social Media Links" optional>
+                <div className="flex flex-col gap-4">
+                  {SOCIAL_FIELDS.map(({ key, label, placeholder, icon, color }) => (
+                    <div key={key} className="flex items-center gap-3">
+                      <div
+                        className="w-11 h-11 rounded-xl bg-[#F5F5F7] flex items-center justify-center shrink-0"
+                        style={{ color }}
+                      >
+                        {icon}
+                      </div>
+                      <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-[110px_1fr] items-center gap-2 sm:gap-4">
+                        <label className="text-[13px] font-semibold text-[#111111]">
+                          {label}
+                        </label>
+                        <Input
+                          type="url"
+                          value={form[key]}
+                          onChange={(e) => setField(key, e.target.value)}
+                          placeholder={placeholder}
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div className="flex flex-col gap-2">
-                  <label className="text-[12px] font-semibold text-[#6E6E73]">
-                    Vision Statement
-                  </label>
-                  <AutoTextarea
-                    minHeight={108}
-                    disabled={!isEditing}
-                    value={form.vision}
-                    onChange={(val) => setField("vision", val)}
-                    placeholder="Where your organisation aims to go in the future..."
-                    className={textareaCls}
-                  />
+              </SectionCard>
+                  </div>
+
+              {/* 4. Mission & Vision */}
+                  <div ref={(el) => { editSectionRefs.current["mission"] = el; }} className="scroll-mt-4">
+              <SectionCard id="edit-mission" title="Mission & Vision" optional>
+                <div className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Mission Statement
+                    </label>
+                    <AutoTextarea
+                      minHeight={108}
+                      value={form.mission}
+                      onChange={(val) => setField("mission", val)}
+                      placeholder="What drives your organisation today..."
+                      className={textareaCls}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label className="text-[12px] font-semibold text-[#6E6E73]">
+                      Vision Statement
+                    </label>
+                    <AutoTextarea
+                      minHeight={108}
+                      value={form.vision}
+                      onChange={(val) => setField("vision", val)}
+                      placeholder="Where your organisation aims to go in the future..."
+                      className={textareaCls}
+                    />
+                  </div>
+                </div>
+              </SectionCard>
+                  </div>
                 </div>
               </div>
-            </SectionCard>
-          </div>
+            </div>
 
-          {/* Mobile Bottom Action Card (after scrolling all sections) */}
-          <div className="lg:hidden bg-white rounded-[20px] border border-[#E5E5EA] p-2.5 grid grid-cols-2 gap-2.5">
-            {renderActionButtons(true)}
+            {/* Edit Modal Footer */}
+            <div className="px-5 sm:px-6 py-3.5 bg-white border-t border-[#E5E5EA] flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                disabled={saving}
+                className="inline-flex items-center justify-center gap-1.5 rounded-[8px] border border-[#E5E5EA] bg-white px-4 py-2 text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="inline-flex items-center justify-center gap-1.5 rounded-[8px] px-4 py-2 text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90 disabled:opacity-50"
+                style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}
+              >
+                {saving ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save Changes"
+                )}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Big Wide & Full-Height User Preview Modal */}
       {previewOpen && (
@@ -1266,172 +1509,210 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
 
             {/* Preview Modal Scrollable Content */}
             <div className="flex-1 overflow-y-auto">
-              <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6">
-                {/* Hero Cover + Identity Card */}
-                <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
-                  <div style={{ aspectRatio: `${BANNER_ASPECT}` }} className="w-full bg-[#F5F5F7] relative">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
+                {/* ─── TOP SOCIAL-MEDIA-STYLE HEADER CARD ─── */}
+                <section className="bg-white rounded-[20px] border border-[#E5E5EA]">
+                  {/* Cover Banner */}
+                  <div className="relative h-44 sm:h-52 w-full bg-[#F5F5F7] rounded-t-[20px] overflow-hidden">
                     {banner.preview ? (
-                      <img src={banner.preview} alt="Cover banner" className="w-full h-full object-cover" />
+                      <img
+                        src={banner.preview}
+                        alt="Cover banner"
+                        className="w-full h-full object-cover"
+                      />
                     ) : (
                       <div
                         className="w-full h-full"
-                        style={{ background: "linear-gradient(135deg, #F5F5F7 0%, #E5E5EA 100%)" }}
+                        style={{
+                          background: "linear-gradient(135deg, #F5F5F7 0%, #EBF2C2 100%)",
+                        }}
                       />
                     )}
                   </div>
 
-                  <div className="px-6 sm:px-8 pb-7 pt-0">
-                    <div className="-mt-12 sm:-mt-14 mb-4 flex items-end justify-between gap-4">
-                      <Avatar className="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-white bg-[#F5F5F7] shadow-sm">
-                        {logo.preview && <AvatarImage src={logo.preview} alt={form.name} className="object-cover" />}
-                        <AvatarFallback className="bg-[#F5F5F7] text-[#6E6E73] font-semibold text-2xl rounded-full">
-                          {getInitials(form.name)}
-                        </AvatarFallback>
-                      </Avatar>
-                      {form.category && (
-                        <span className="translate-y-1.5 h-7 inline-flex items-center px-3 bg-[#F5F5F7] text-[#6E6E73] text-[11px] font-semibold rounded-lg uppercase tracking-wider">
-                          {form.category}
-                        </span>
-                      )}
+                  {/* Avatar + Join Community & More Menu */}
+                  <div className="px-6 sm:px-8 -mt-12 sm:-mt-14 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                    <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0">
+                      <div className="w-full h-full rounded-full bg-white border-4 border-white ring-1 ring-[#E5E5EA] overflow-hidden flex items-center justify-center shadow-xs">
+                        {logo.preview ? (
+                          <img
+                            src={logo.preview}
+                            alt={form.name || "Organisation"}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Building2 size={32} className="text-[#6E6E73]" strokeWidth={1.6} />
+                        )}
+                      </div>
                     </div>
 
-                    <h1 className="text-2xl sm:text-[32px] font-bold text-[#111111] tracking-tight leading-tight">
-                      {form.name || "Organisation Name"}
-                    </h1>
-                    {form.tagline && (
-                      <p className="text-[15px] sm:text-[16px] text-[#6E6E73] font-normal mt-2 leading-relaxed max-w-3xl">
-                        {form.tagline}
+                    <div className="hidden sm:flex items-center gap-2 pt-16 pb-1 pointer-events-none">
+                      <span
+                        className="h-10 px-5 rounded-xl text-[13px] font-semibold text-[#111111] shadow-xs inline-flex items-center justify-center"
+                        style={{ background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" }}
+                      >
+                        Join Community
+                      </span>
+                      <span className="w-10 h-10 shrink-0 rounded-xl border border-[#E5E5EA] bg-white text-[#111111] flex items-center justify-center">
+                        <MoreHorizontal size={17} />
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Org Details */}
+                  <div className="px-6 sm:px-8 pt-4 pb-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <h1 className="truncate text-xl sm:text-[26px] font-bold text-[#111111] tracking-tight">
+                        {form.name || "Organisation Name"}
+                      </h1>
+                      <span className="sm:hidden w-10 h-10 shrink-0 rounded-xl border border-[#E5E5EA] bg-white text-[#111111] flex items-center justify-center pointer-events-none">
+                        <MoreHorizontal size={17} />
+                      </span>
+                    </div>
+
+                    {/* Short Description */}
+                    <p className="mt-3 text-[14px] text-[#48484A] leading-relaxed max-w-2xl">
+                      {previewShortDescription}
+                    </p>
+
+                    {/* Category | Address */}
+                    {previewMetaLine && (
+                      <p className="mt-2 text-[13px] text-[#6E6E73]">{previewMetaLine}</p>
+                    )}
+
+                    {/* Circular Social Media & Website Icons */}
+                    {previewSocialItems.length > 0 && (
+                      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                        {previewSocialItems.map((item) => (
+                          <a
+                            key={item.key}
+                            href={normalizeUrl(item.url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={item.label}
+                            aria-label={item.label}
+                            className="w-10 h-10 rounded-full border border-[#E5E5EA] bg-white text-[#111111] hover:bg-[#F5F5F7] transition-colors flex items-center justify-center"
+                          >
+                            {item.icon}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Mobile Join Button */}
+                    <div className="sm:hidden mt-4 pointer-events-none">
+                      <span
+                        className="h-10 w-full px-5 rounded-xl text-[13px] font-semibold text-[#111111] shadow-xs inline-flex items-center justify-center"
+                        style={{ background: "linear-gradient(135deg, #cfe467 0%, #c8de58 100%)" }}
+                      >
+                        Join Community
+                      </span>
+                    </div>
+                  </div>
+                </section>
+
+                {/* ─── ABOUT SECTION ─── */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* Left: Description, Mission, Vision */}
+                  <div className="lg:col-span-7 bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
+                    <div className="px-6 py-4 border-b border-[#E5E5EA]">
+                      <h2 className="text-[14px] font-bold text-[#111111]">
+                        About {form.name || "Organisation"}
+                      </h2>
+                    </div>
+                    <div className="p-6 flex flex-col gap-6">
+                      <p className="text-[14px] text-[#48484A] leading-relaxed whitespace-pre-line">
+                        {form.description.trim() || previewShortDescription}
                       </p>
-                    )}
-                    {form.location && (
-                      <div className="mt-4 pt-4 border-t border-[#F0F0F2] flex flex-wrap items-center gap-4 text-[13px] text-[#6E6E73]">
-                        <span className="inline-flex items-center gap-2 font-medium">
-                          <span className="w-7 h-7 rounded-lg bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                            <MapPin size={13} className="text-[#6E6E73]" strokeWidth={1.6} />
-                          </span>
-                          {form.location}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
 
-                {/* Details Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-                  {/* Left 2/3: About + Mission & Vision */}
-                  <div className="lg:col-span-2 flex flex-col gap-6">
-                    <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 sm:p-7">
-                      <h2 className="text-[16px] font-bold text-[#111111] tracking-tight mb-3">About</h2>
-                      <div className="h-px w-full bg-[#F0F0F2] mb-4" />
-                      {form.description ? (
-                        <p className="text-[14.5px] text-[#3A3A3C] whitespace-pre-line leading-[1.75]">
-                          {form.description}
-                        </p>
-                      ) : (
-                        <p className="text-[14px] text-[#9E9EA7] italic">
-                          No description added yet.
-                        </p>
-                      )}
-                    </div>
-
-                    {(form.mission.trim() || form.vision.trim()) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                        {form.mission.trim() && (
-                          <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center text-[#6E6E73] shrink-0">
-                                <Target size={16} strokeWidth={1.6} />
-                              </div>
-                              <h3 className="text-[15px] font-bold text-[#111111] tracking-tight">Our Mission</h3>
+                      {(form.mission.trim() || form.vision.trim()) && (
+                        <div className="flex flex-col gap-5 pt-5 border-t border-[#F0F0F3]">
+                          {form.mission.trim() && (
+                            <div>
+                              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73] mb-1.5">
+                                Mission
+                              </h3>
+                              <p className="text-[14px] text-[#48484A] leading-relaxed whitespace-pre-line">
+                                {form.mission}
+                              </p>
                             </div>
-                            <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
-                              {form.mission}
-                            </p>
-                          </div>
-                        )}
-                        {form.vision.trim() && (
-                          <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center text-[#6E6E73] shrink-0">
-                                <Lightbulb size={16} strokeWidth={1.6} />
-                              </div>
-                              <h3 className="text-[15px] font-bold text-[#111111] tracking-tight">Our Vision</h3>
-                            </div>
-                            <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
-                              {form.vision}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Right 1/3: Contact + Social Links */}
-                  <div className="flex flex-col gap-6">
-                    <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
-                      <h2 className="text-[15px] font-bold text-[#111111] tracking-tight">Contact Information</h2>
-                      {!form.contactEmail && !form.phone && !form.website && !form.location ? (
-                        <p className="text-[13px] text-[#9E9EA7] italic">No contact details added yet.</p>
-                      ) : (
-                        <div className="flex flex-col gap-1">
-                          {form.contactEmail && (
-                            <a
-                              href={`mailto:${form.contactEmail}`}
-                              className="-mx-2 px-2 py-2 rounded-xl flex items-center gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors"
-                            >
-                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                                <Mail size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
-                              </div>
-                              <span className="truncate font-medium">{form.contactEmail}</span>
-                            </a>
                           )}
-                          {form.phone && (
-                            <a
-                              href={`tel:${form.phone}`}
-                              className="-mx-2 px-2 py-2 rounded-xl flex items-center gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors"
-                            >
-                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                                <Phone size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
-                              </div>
-                              <span className="truncate font-medium">{form.phone}</span>
-                            </a>
-                          )}
-                          {form.website && (
-                            <a
-                              href={normalizeUrl(form.website)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="-mx-2 px-2 py-2 rounded-xl flex items-center gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors"
-                            >
-                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                                <Globe size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
-                              </div>
-                              <span className="truncate font-medium flex-1">
-                                {form.website.replace(/^https?:\/\/(www\.)?/i, "")}
-                              </span>
-                              <ArrowUpRight size={13} className="text-[#9E9EA7] shrink-0" />
-                            </a>
-                          )}
-                          {form.location && (
-                            <div className="-mx-2 px-2 py-2 rounded-xl flex items-start gap-3 text-[13px] text-[#111111] hover:bg-[#F7F7F8] transition-colors">
-                              <div className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0">
-                                <MapPin size={14} className="text-[#6E6E73]" strokeWidth={1.6} />
-                              </div>
-                              <span className="font-medium leading-snug pt-1.5">{form.location}</span>
+                          {form.vision.trim() && (
+                            <div>
+                              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73] mb-1.5">
+                                Vision
+                              </h3>
+                              <p className="text-[14px] text-[#48484A] leading-relaxed whitespace-pre-line">
+                                {form.vision}
+                              </p>
                             </div>
                           )}
                         </div>
                       )}
                     </div>
+                  </div>
 
-                    {activeSocials.length > 0 && (
-                      <div className="bg-white rounded-[20px] border border-[#E5E5EA] p-6 flex flex-col gap-3">
-                        <h2 className="text-[15px] font-bold text-[#111111] tracking-tight">Social Links</h2>
-                        <div className="flex flex-col gap-1">
-                          {activeSocials.map(({ key, label, icon, color }) => (
+                  {/* Right: Contact & Links */}
+                  <div className="lg:col-span-5 bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden">
+                    <div className="px-6 py-4 border-b border-[#E5E5EA]">
+                      <h2 className="text-[14px] font-bold text-[#111111]">Contact & Links</h2>
+                    </div>
+                    <div className="p-6 flex flex-col gap-5">
+                      {form.contactEmail || form.phone || form.location ? (
+                        <div className="flex flex-col gap-4">
+                          {form.contactEmail && (
                             <a
-                              key={key}
-                              href={normalizeUrl(form[key])}
+                              href={`mailto:${form.contactEmail}`}
+                              className="flex items-start gap-3 group"
+                            >
+                              <div className="w-9 h-9 rounded-[10px] border border-[#E5E5EA] bg-[#FAFAFB] flex items-center justify-center shrink-0 mt-0.5">
+                                <Mail size={15} className="text-[#6E6E73]" strokeWidth={1.8} />
+                              </div>
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <p className="text-[12px] font-semibold text-[#6E6E73]">Email</p>
+                                <p className="text-[13px] font-medium text-[#111111] group-hover:underline break-all">
+                                  {form.contactEmail}
+                                </p>
+                              </div>
+                            </a>
+                          )}
+                          {form.phone && (
+                            <div className="flex items-start gap-3">
+                              <div className="w-9 h-9 rounded-[10px] border border-[#E5E5EA] bg-[#FAFAFB] flex items-center justify-center shrink-0 mt-0.5">
+                                <Phone size={15} className="text-[#6E6E73]" strokeWidth={1.8} />
+                              </div>
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <p className="text-[12px] font-semibold text-[#6E6E73]">Phone</p>
+                                <p className="text-[13px] font-medium text-[#111111]">
+                                  {form.phone}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+                          {form.location && (
+                            <div className="flex items-start gap-3">
+                              <div className="w-9 h-9 rounded-[10px] border border-[#E5E5EA] bg-[#FAFAFB] flex items-center justify-center shrink-0 mt-0.5">
+                                <MapPin size={15} className="text-[#6E6E73]" strokeWidth={1.8} />
+                              </div>
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <p className="text-[12px] font-semibold text-[#6E6E73]">Location</p>
+                                <p className="text-[13px] font-medium text-[#111111]">
+                                  {form.location}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[13px] text-[#6E6E73]">No contact details added.</p>
+                      )}
+
+                      {previewSocialItems.length > 0 && (
+                        <div className="pt-4 border-t border-[#F0F0F3] flex flex-col gap-1">
+                          {previewSocialItems.map((item) => (
+                            <a
+                              key={item.key}
+                              href={normalizeUrl(item.url)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="-mx-2 px-2 py-2 rounded-xl flex items-center justify-between gap-3 hover:bg-[#F7F7F8] transition-colors"
@@ -1439,14 +1720,16 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                               <div className="flex items-center gap-3 min-w-0">
                                 <div
                                   className="w-9 h-9 rounded-[10px] bg-[#F5F5F7] flex items-center justify-center shrink-0"
-                                  style={{ color }}
+                                  style={{ color: item.color }}
                                 >
-                                  {icon}
+                                  {item.icon}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="text-[13px] font-semibold text-[#111111]">{label}</p>
+                                  <p className="text-[13px] font-semibold text-[#111111]">
+                                    {item.label}
+                                  </p>
                                   <p className="text-[11px] text-[#6E6E73] truncate">
-                                    {form[key].replace(/^https?:\/\/(www\.)?/i, "")}
+                                    {item.url.replace(/^https?:\/\/(www\.)?/i, "")}
                                   </p>
                                 </div>
                               </div>
@@ -1454,8 +1737,8 @@ export function OrgAboutPage({ initialAbout }: { initialAbout: OrgAbout }) {
                             </a>
                           ))}
                         </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
