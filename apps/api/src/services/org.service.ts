@@ -800,33 +800,13 @@ export class OrgService {
     await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"], "events.scan_attendance");
 
     const trimmed = ticketCode.trim();
-    let reg = await this.registrationRepo.findByTicketCode(trimmed);
-    let attendeeUserId = reg ? reg.userId : null;
-
-    if (!reg || reg.eventId !== eventId) {
-      const profile = await this.profileRepo.findByCklId(trimmed)
-        || await this.profileRepo.findByCklId(trimmed.toUpperCase())
-        || await this.profileRepo.findByUserId(trimmed);
-      if (profile) {
-        attendeeUserId = profile.userId;
-        const directReg = await this.registrationRepo.findByUserAndEvent(profile.userId, eventId);
-        if (directReg) {
-          reg = directReg;
-        } else {
-          const userTickets = await this.registrationRepo.findUserTickets(profile.userId);
-          const eventTicket = userTickets.find((t) => t.eventId === eventId);
-          if (eventTicket) {
-            reg = eventTicket;
-          }
-        }
-      }
-    }
+    const reg = await this.registrationRepo.findByTicketCode(trimmed);
 
     if (!reg || reg.eventId !== eventId) {
       throw notFound("Invalid ticket code for this event");
     }
 
-    const profile = await this.profileRepo.findByUserId(attendeeUserId || reg.userId);
+    const profile = await this.profileRepo.findByUserId(reg.userId);
 
     return {
       registrationId: reg.id,
