@@ -13,11 +13,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DotQRCode } from "@/components/ui/DotQRCode";
+import { DigitalPassDialog } from "@/components/ui/DigitalPassDialog";
 import { useAuth } from "@/lib/auth/context";
 import { signOutAction } from "@/app/actions/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, ChevronLeft, Bell, ExternalLink } from "lucide-react";
+import { ChevronRight, ChevronLeft, Bell, ExternalLink, QrCode } from "lucide-react";
 import { getUserTickets } from "@/app/actions/registration";
 import { api, ManagedEventItem, NotificationItem } from "@/lib/api";
 
@@ -492,9 +493,27 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
               <>
                 <DropdownMenuGroup>
                   <DropdownMenuLabel className="font-normal px-2 py-2">
-                    <div className="flex flex-col space-y-1">
-                      <p className="text-sm font-semibold text-[#111111]">{fullName}</p>
-                      <p className="text-xs leading-none text-[#6E6E73] truncate">{user.email}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-col space-y-1 min-w-0">
+                        <p className="text-sm font-semibold text-[#111111] truncate">{fullName}</p>
+                        <p className="text-xs leading-none text-[#6E6E73] truncate">{user.email}</p>
+                      </div>
+                      {!["organisation", "organiser"].includes(role) && (
+                        <button
+                          type="button"
+                          aria-label="Open My QR"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setQrOpen(true);
+                            if (!qrCode) {
+                              void fetchRole();
+                            }
+                          }}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] transition-colors shrink-0 cursor-pointer"
+                        >
+                          <QrCode size={17} strokeWidth={1.8} />
+                        </button>
+                      )}
                     </div>
                   </DropdownMenuLabel>
                 </DropdownMenuGroup>
@@ -508,18 +527,6 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                   </DropdownMenuItem>
                 ) : (
                   <>
-                    <DropdownMenuItem
-                      className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7]"
-                      onClick={() => {
-                        setQrOpen(true);
-                        if (!qrCode) {
-                          void fetchRole();
-                        }
-                      }}
-                    >
-                      My QR
-                    </DropdownMenuItem>
-                    
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex items-center justify-between"
                       closeOnClick={false}
@@ -700,66 +707,20 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
       </div>
 
       {/* Profile QR Dialog */}
-      <Dialog open={qrOpen} onOpenChange={setQrOpen}>
-        <DialogContent
-          className="sm:max-w-sm rounded-[32px] p-0 bg-white border border-[#E5E5EA] overflow-hidden [&>button]:right-6 [&>button]:top-6 [&>button]:text-[#6E6E73] hover:[&>button]:text-[#111111]"
-          style={{
-            maskImage: "radial-gradient(circle at left calc(100% - 340px), transparent 16px, black 17px, black 100%), radial-gradient(circle at right calc(100% - 340px), transparent 16px, black 17px, black 100%)",
-            maskSize: "51% 100%",
-            maskPosition: "left, right",
-            maskRepeat: "no-repeat",
-            WebkitMaskImage: "radial-gradient(circle at left calc(100% - 340px), transparent 16px, black 17px, black 100%), radial-gradient(circle at right calc(100% - 340px), transparent 16px, black 17px, black 100%)",
-            WebkitMaskSize: "51% 100%",
-            WebkitMaskPosition: "left, right",
-            WebkitMaskRepeat: "no-repeat",
-          }}
-        >
-          <div className="relative flex flex-col items-center p-8 bg-gradient-to-b from-[#F5F5F7]/80 to-white">
-            <div className="absolute top-[-10%] right-[-10%] w-64 h-64 bg-[#cfe467]/20 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute left-6 right-6 top-[calc(100%-340px)] border-t-[2px] border-dotted border-[#E5E5EA] z-0" />
-            <DialogHeader className="w-full relative z-10 mb-8 mt-2">
-              <DialogTitle className="text-center text-sm font-bold text-[#6E6E73] uppercase tracking-[0.2em]">Digital Pass</DialogTitle>
-            </DialogHeader>
-            {qrCode ? (
-              <div className="relative z-10 flex flex-col items-center w-full">
-                <div className="flex flex-col items-center mb-8">
-                  <Avatar className="h-20 w-20 border-[3px] border-white shadow-sm mb-4 ring-1 ring-[#E5E5EA]">
-                    <AvatarImage src={`https://api.dicebear.com/7.x/notionists/svg?seed=${user.id}`} alt={fullName} />
-                    <AvatarFallback className="bg-[#cfe467] text-[#111111] font-bold text-xl">
-                      {getInitials(fullName)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <h3 className="text-2xl font-bold text-[#111111] tracking-tight text-center">{fullName}</h3>
-                  <p className="text-sm font-medium text-[#6E6E73] capitalize mt-1">
-                    {role === "user" ? "Member" : role}
-                  </p>
-                </div>
-                <div className="bg-white p-5 rounded-[28px] border border-[#E5E5EA] w-full max-w-[220px] aspect-square flex items-center justify-center relative">
-                  <DotQRCode value={qrCode.toUpperCase()} size={180} />
-                </div>
-                <div className="mt-5 flex flex-col items-center">
-                  <div className="bg-[#F5F5F7] rounded-2xl px-6 py-2.5 border border-[#E5E5EA]/60">
-                    <p className="text-xl font-mono font-bold text-[#111111] tracking-[0.15em]">{qrCode.toUpperCase()}</p>
-                  </div>
-                </div>
-              </div>
-            ) : qrLoading ? (
-              <div className="w-[200px] h-[200px] bg-[#F5F5F7] rounded-2xl flex items-center justify-center border border-[#E5E5EA] mt-12 animate-pulse">
-                <p className="text-sm text-[#6E6E73] font-medium px-4 text-center">Loading QR pass…</p>
-              </div>
-            ) : (
-              <div className="w-[200px] h-[200px] bg-[#F5F5F7] rounded-2xl flex items-center justify-center border-2 border-dashed border-[#E5E5EA] mt-12">
-                <p className="text-sm text-[#6E6E73] font-medium px-4 text-center">No QR code found for this profile.</p>
-              </div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DigitalPassDialog
+        open={qrOpen}
+        onOpenChange={setQrOpen}
+        fullName={fullName}
+        avatarUrl={(user.user_metadata?.avatar_url as string | undefined) || (user as any).avatar_url || (user as any).avatarUrl}
+        userId={user.id}
+        qrCode={qrCode}
+        loading={qrLoading}
+      />
 
       {/* Event Ticket Dialog */}
       <Dialog open={!!selectedTicket} onOpenChange={(open) => { if (!open) setSelectedTicket(null); }}>
         <DialogContent
-          className="sm:max-w-sm rounded-[32px] p-0 bg-white border border-[#E5E5EA] overflow-hidden [&>button]:right-6 [&>button]:top-6 [&>button]:text-[#6E6E73] hover:[&>button]:text-[#111111]"
+          className="sm:max-w-sm rounded-[32px] p-0 bg-white border border-[#E5E5EA] overflow-hidden [&>button]:z-20 [&>button]:right-6 [&>button]:top-6 [&>button]:cursor-pointer [&>button]:text-[#6E6E73] hover:[&>button]:text-[#111111]"
           style={{
             maskImage: "radial-gradient(circle at left calc(100% - 260px), transparent 16px, black 17px, black 100%), radial-gradient(circle at right calc(100% - 260px), transparent 16px, black 17px, black 100%)",
             maskSize: "51% 100%",
