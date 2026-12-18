@@ -17,7 +17,7 @@ import { useAuth } from "@/lib/auth/context";
 import { signOutAction } from "@/app/actions/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, ChevronLeft, Bell } from "lucide-react";
+import { ChevronRight, ChevronLeft, Bell, ExternalLink } from "lucide-react";
 import { getUserTickets } from "@/app/actions/registration";
 import { api, ManagedEventItem, NotificationItem } from "@/lib/api";
 
@@ -210,6 +210,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
   
   const [myEvents, setMyEvents] = useState<EventRegistration[]>([]);
   const [managedEvents, setManagedEvents] = useState<ManagedEventItem[]>([]);
+  const [managingOrgId, setManagingOrgId] = useState<string | null>(null);
   const [bellPriority, setBellPriority] = useState<NotificationBellPriority | null>(null);
   const bellNotificationsRef = useRef<NotificationItem[]>([]);
   const bellDismissPendingRef = useRef(false);
@@ -248,6 +249,15 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
       setManagedEvents(res.items || []);
     } catch {
       setManagedEvents([]);
+    }
+  };
+
+  const fetchManagingOrgs = async () => {
+    try {
+      const res = await api.communities.mine({ relation: "managing", sort: "recent", limit: 1 });
+      setManagingOrgId(res.items?.[0]?.id ?? null);
+    } catch {
+      setManagingOrgId(null);
     }
   };
 
@@ -335,7 +345,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
       const isOrg = authRole === "organisation" || authRole === "organiser";
       const tasks = isOrg
         ? [fetchBellStatus(authUser.id)]
-        : [fetchRole(), fetchMyEvents(), fetchManagedEvents(), fetchBellStatus(authUser.id)];
+        : [fetchRole(), fetchMyEvents(), fetchManagedEvents(), fetchManagingOrgs(), fetchBellStatus(authUser.id)];
 
       Promise.all(tasks).finally(() => {
         if (mounted) setLoading(false);
@@ -361,6 +371,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
       setRole("user");
       setMyEvents([]);
       setManagedEvents([]);
+      setManagingOrgId(null);
       bellNotificationsRef.current = [];
       setBellPriority(null);
       setLoading(false);
@@ -454,6 +465,7 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
             setMenuOpen(open);
             if (open && user && !["organisation", "organiser"].includes(role)) {
               void fetchManagedEvents();
+              void fetchManagingOrgs();
             }
             // Reset to profile view when closing
             if (!open) {
@@ -531,6 +543,22 @@ export function ProfileMenu({ initialUser = null, initialRole = "user", initialQ
                       >
                         <span>Manage Events</span>
                         <ChevronRight size={14} className="text-[#6E6E73]" />
+                      </DropdownMenuItem>
+                    )}
+
+                    {managingOrgId && (
+                      <DropdownMenuItem
+                        className="cursor-pointer rounded-lg px-2 py-2 text-sm text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] flex items-center justify-between"
+                        onClick={() => {
+                          window.open(
+                            `/dashboard?orgId=${encodeURIComponent(managingOrgId)}`,
+                            "_blank",
+                            "noopener,noreferrer"
+                          );
+                        }}
+                      >
+                        <span>Cirkkl Hub</span>
+                        <ExternalLink className="size-3.5 text-[#6E6E73] opacity-0 group-hover/dropdown-menu-item:opacity-100 group-focus/dropdown-menu-item:opacity-100 transition-opacity" />
                       </DropdownMenuItem>
                     )}
                     

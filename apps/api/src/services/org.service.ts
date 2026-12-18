@@ -477,6 +477,10 @@ export class OrgService {
       await this.memberRepo.delete(memberId);
     }
 
+    if (member.userId && caller.orgId) {
+      await this.eventRepo.removeRolesForUserInOrg(caller.orgId, member.userId);
+    }
+
     if (member.userId) {
       const org = this.orgRepo ? await this.orgRepo.findById(caller.orgId) : null;
       const orgName = org?.name || "the organisation";
@@ -1412,6 +1416,7 @@ export class OrgService {
     if (existing) {
       await this.memberRepo.delete(existing.id);
     }
+    await this.eventRepo.removeRolesForUserInOrg(orgId, caller.userId);
 
     return { joined: false };
   }

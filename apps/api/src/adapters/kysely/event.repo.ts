@@ -575,4 +575,17 @@ export class KyselyEventRepo implements EventRepo {
       .where("role", "!=", "host")
       .execute();
   }
+
+  async removeRolesForUserInOrg(orgId: string, userId: string): Promise<void> {
+    await this.db
+      .deleteFrom("event_roles")
+      .where("user_id", "=", userId)
+      .where("role", "!=", "host")
+      .where(
+        "event_id",
+        "in",
+        this.db.selectFrom("events").select("id").where("org_id", "=", orgId)
+      )
+      .execute();
+  }
 }

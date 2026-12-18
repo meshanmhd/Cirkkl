@@ -7,7 +7,7 @@ import { api, getErrorMessage, type OrgPermission } from "@/lib/api";
 import {
   ArrowLeft, LayoutDashboard, Users, CheckSquare, Shield,
   Calendar, MapPin, Globe, Tag, Eye, EyeOff,
-  Edit, Trash2, Search, Check, X, AlertTriangle, UserPlus, Download, ScanLine, Image as ImageIcon, MoreHorizontal, RefreshCw, ChevronDown, Plus, FileText, CheckCircle2, Clock, Link2
+  Edit, Trash2, Search, Check, X, AlertTriangle, Info, Download, ScanLine, Image as ImageIcon, MoreHorizontal, RefreshCw, ChevronDown, Plus, FileText, CheckCircle2, Clock, Link2
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DotQRCode } from "@/components/ui/DotQRCode";
 
 const SECTIONS = [
@@ -141,6 +142,9 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
   const [addRoleOpen, setAddRoleOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<any>(null);
   const [addRoleMember, setAddRoleMember] = useState<string>("");
+  const [memberDropdownOpen, setMemberDropdownOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [addRoleValue, setAddRoleValue] = useState("viewer");
   const [savingRole, setSavingRole] = useState(false);
   const [roleToDelete, setRoleToDelete] = useState<any>(null);
@@ -184,6 +188,26 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
     dedupedMembers.forEach(mObj => { m[mObj.userId] = mObj; });
     return m;
   }, [dedupedMembers]);
+
+  const availableRoleMembers = useMemo(
+    () => dedupedMembers.filter((m) => !eventRoles.some((er: any) => er.user_id === m.userId)),
+    [dedupedMembers, eventRoles]
+  );
+
+  const filteredRoleMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return availableRoleMembers;
+    return availableRoleMembers.filter(
+      (m) =>
+        (m.full_name || "").toLowerCase().includes(q) ||
+        (m.email || "").toLowerCase().includes(q)
+    );
+  }, [availableRoleMembers, memberSearch]);
+
+  const selectedRoleMember = useMemo(
+    () => availableRoleMembers.find((m) => m.userId === addRoleMember) ?? null,
+    [availableRoleMembers, addRoleMember]
+  );
 
   const teamMap = useMemo(() => {
     const m: Record<string, any> = {};
@@ -976,16 +1000,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
 
           {activeSection === "roles" && canManageRoles && (
             <SectionCard id="roles" title="Event Roles"
-              action={<button onClick={openAddRoleModal} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}><UserPlus size={13} />Add Member</button>}>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#6E6E73] mb-1">
-                {ROLE_OPTIONS.map((r, i) => (
-                  <span key={r.value} className="inline-flex items-center gap-1.5">
-                    {i > 0 && <span className="text-[#D1D1D6] mr-1">|</span>}
-                    <span className="font-semibold text-[#111111]">{r.label}</span>
-                    <span>{r.desc}</span>
-                  </span>
-                ))}
-              </div>
+              action={<button onClick={openAddRoleModal} className="inline-flex items-center px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}>Add Member</button>}>
               <div className="overflow-x-auto rounded-[12px] border border-[#E5E5EA]">
                 <table className="w-full">
                   <thead><tr className="border-b border-[#E5E5EA]">{["MEMBER", "ROLE", ""].map(col => (<th key={col} className={`px-5 py-3 text-[11px] font-medium text-[#9E9EA7] tracking-[0.05em] uppercase whitespace-nowrap ${col === "MEMBER" ? "text-left" : "text-center"}`}>{col}</th>))}</tr></thead>
@@ -1071,7 +1086,18 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
         </DialogContent>
       </Dialog>
 
-      <Dialog open={addRoleOpen} onOpenChange={(open) => { setAddRoleOpen(open); if (!open) setEditingRole(null); }}>
+      <Dialog
+        open={addRoleOpen}
+        onOpenChange={(open) => {
+          setAddRoleOpen(open);
+          if (!open) {
+            setEditingRole(null);
+            setMemberDropdownOpen(false);
+            setMemberSearch("");
+            setRoleDropdownOpen(false);
+          }
+        }}
+      >
         <DialogContent className="max-w-sm rounded-[20px] p-6">
           <DialogHeader><DialogTitle className="text-[16px] font-bold text-[#111111]">{editingRole ? "Edit Role" : "Assign Role"}</DialogTitle></DialogHeader>
           <div className="flex flex-col gap-4 mt-2">
@@ -1085,24 +1111,189 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                   )}
                 </div>
               ) : (
-                <select value={addRoleMember} onChange={e => setAddRoleMember(e.target.value)} className="w-full px-3 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#cfe467] transition-all">
-                  <option value="">Select a member...</option>
-                  {dedupedMembers
-                    .filter(m => !eventRoles.some((er: any) => er.user_id === m.userId))
-                    .map(m => (<option key={m.userId} value={m.userId}>{m.full_name || m.email}</option>))}
-                </select>
+                <Popover open={memberDropdownOpen} onOpenChange={setMemberDropdownOpen}>
+                  <PopoverTrigger
+                    type="button"
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] border bg-white text-left outline-none transition-all cursor-pointer ${
+                      memberDropdownOpen
+                        ? "border-[#cfe467] ring-2 ring-[#cfe467]/20"
+                        : "border-[#E5E5EA] hover:border-[#C7C7CC]"
+                    }`}
+                  >
+                    {selectedRoleMember ? (
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0">
+                          <AvatarImage src={selectedRoleMember.avatar_url || undefined} alt={selectedRoleMember.full_name} />
+                          <AvatarFallback className="bg-[#F5F5F7] text-[#111111] text-[10px] font-semibold">
+                            {getInitials(selectedRoleMember.full_name)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-[#111111] truncate leading-tight">
+                            {selectedRoleMember.full_name}
+                          </p>
+                          {selectedRoleMember.email && (
+                            <p className="text-[11px] text-[#6E6E73] truncate leading-tight mt-0.5">
+                              {selectedRoleMember.email}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-[13px] text-[#9E9EA7]">Select a member...</span>
+                    )}
+                    <ChevronDown
+                      size={15}
+                      className={`text-[#6E6E73] shrink-0 transition-transform duration-150 ${
+                        memberDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="w-(--anchor-width) p-0 rounded-[12px] border border-[#E5E5EA] bg-white shadow-xl overflow-hidden z-[100]"
+                  >
+                    <div className="flex items-center gap-2 px-3 py-2 border-b border-[#E5E5EA]">
+                      <Search size={14} className="text-[#9E9EA7] shrink-0" />
+                      <input
+                        type="text"
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                        placeholder="Search by name or email..."
+                        autoFocus
+                        className="w-full text-[13px] text-[#111111] placeholder:text-[#9E9EA7] bg-transparent outline-none"
+                      />
+                      {memberSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setMemberSearch("")}
+                          className="text-[#9E9EA7] hover:text-[#111111] transition-colors shrink-0"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-56 overflow-y-auto p-1.5 flex flex-col gap-0.5">
+                      {availableRoleMembers.length === 0 ? (
+                        <p className="px-3 py-4 text-center text-[12px] text-[#6E6E73]">
+                          All organisation members already have a role.
+                        </p>
+                      ) : filteredRoleMembers.length === 0 ? (
+                        <p className="px-3 py-4 text-center text-[12px] text-[#6E6E73]">
+                          No members found matching &ldquo;{memberSearch}&rdquo;
+                        </p>
+                      ) : (
+                        filteredRoleMembers.map((m) => {
+                          const isSelected = addRoleMember === m.userId;
+                          return (
+                            <button
+                              key={m.userId}
+                              type="button"
+                              onClick={() => {
+                                setAddRoleMember(m.userId);
+                                setMemberDropdownOpen(false);
+                                setMemberSearch("");
+                              }}
+                              className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[8px] text-left transition-colors ${
+                                isSelected
+                                  ? "bg-[#cfe467]/15"
+                                  : "hover:bg-[#F5F5F7]"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0">
+                                  <AvatarImage src={m.avatar_url || undefined} alt={m.full_name} />
+                                  <AvatarFallback className="bg-[#F5F5F7] text-[#111111] text-[10px] font-semibold">
+                                    {getInitials(m.full_name)}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-medium text-[#111111] truncate leading-tight">
+                                    {m.full_name}
+                                  </p>
+                                  {m.email && (
+                                    <p className="text-[11px] text-[#6E6E73] truncate leading-tight mt-0.5">
+                                      {m.email}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {m.role && (
+                                  <span className="text-[10px] font-medium text-[#6E6E73] bg-[#F5F5F7] px-1.5 py-0.5 rounded capitalize">
+                                    {m.role}
+                                  </span>
+                                )}
+                                {isSelected && <Check size={14} className="text-[#111111]" />}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
               )}
             </div>
             <div>
               <label className="text-[12px] font-semibold text-[#111111] mb-2 block">Role</label>
-              <div className="flex flex-col gap-2">
-                {ROLE_OPTIONS.map(r => (
-                  <button key={r.value} onClick={() => setAddRoleValue(r.value)} className={`flex items-center justify-between px-3 py-2.5 rounded-[10px] border text-left transition-all ${addRoleValue === r.value ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:bg-[#F5F5F7]"}`}>
-                    <div><p className="text-[13px] font-semibold text-[#111111]">{r.label}</p><p className="text-[11px] text-[#6E6E73]">{r.desc}</p></div>
-                    {addRoleValue === r.value && <Check size={14} className="text-[#111111] shrink-0" />}
-                  </button>
-                ))}
-              </div>
+              <Popover open={roleDropdownOpen} onOpenChange={setRoleDropdownOpen}>
+                <PopoverTrigger
+                  type="button"
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-[10px] border bg-white text-left outline-none transition-all cursor-pointer ${
+                    roleDropdownOpen
+                      ? "border-[#cfe467] ring-2 ring-[#cfe467]/20"
+                      : "border-[#E5E5EA] hover:border-[#C7C7CC]"
+                  }`}
+                >
+                  <span className="text-[13px] font-medium text-[#111111]">
+                    {ROLE_OPTIONS.find((r) => r.value === addRoleValue)?.label || "Select a role..."}
+                  </span>
+                  <ChevronDown
+                    size={15}
+                    className={`text-[#6E6E73] shrink-0 transition-transform duration-150 ${
+                      roleDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className="w-(--anchor-width) p-1.5 rounded-[12px] border border-[#E5E5EA] bg-white shadow-xl overflow-visible z-[100]"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    {ROLE_OPTIONS.map((r) => {
+                      const isSelected = addRoleValue === r.value;
+                      return (
+                        <button
+                          key={r.value}
+                          type="button"
+                          onClick={() => {
+                            setAddRoleValue(r.value);
+                            setRoleDropdownOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors ${
+                            isSelected ? "bg-[#cfe467]/15" : "hover:bg-[#F5F5F7]"
+                          }`}
+                        >
+                          <span className="text-[13px] font-medium text-[#111111]">{r.label}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className="group/tip relative flex items-center justify-center cursor-help"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Info size={13} className="text-[#9E9EA7] hover:text-[#111111] transition-colors" strokeWidth={2} />
+                              <span className="absolute bottom-full right-0 mb-1.5 w-max max-w-[210px] px-2.5 py-1.5 bg-[#111111] text-white text-[11px] font-medium rounded-lg shadow-lg opacity-0 group-hover/tip:opacity-100 transition-opacity pointer-events-none z-50">
+                                {r.desc}
+                              </span>
+                            </span>
+                            {isSelected && <Check size={14} className="text-[#111111]" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
             <div className="flex gap-3 mt-1">
               <button onClick={() => { setAddRoleOpen(false); setEditingRole(null); }} className="flex-1 py-2.5 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all">Cancel</button>
