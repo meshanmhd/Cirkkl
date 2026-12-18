@@ -2045,6 +2045,114 @@ describe("API Service Layer Tests", () => {
       });
       expect((await removedViewerManagedRes.json()).items).toHaveLength(0);
     });
+
+    it("removes event roles in an organisation when a user unjoins or is removed as a member", async () => {
+      const { app, ports } = container;
+
+      const orgOwnerId = "aaaa1111-1111-4111-8111-111111111111";
+      const otherOrgOwnerId = "bbbb2222-2222-4222-8222-222222222222";
+      const leavingUserId = "cccc3333-3333-4333-8333-333333333333";
+      const removedUserId = "dddd4444-4444-4444-8444-444444444444";
+
+      const org = await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "Design Guild",
+        email: "design@college.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      const otherOrg = await ports.orgRepo.create({
+        ownerId: otherOrgOwnerId,
+        name: "Photo Guild",
+        email: "photo@college.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: leavingUserId,
+        name: "Leaving Member",
+        email: "leaving@college.edu",
+        role: "member",
+      });
+      await ports.memberRepo.create({
+        organisationId: otherOrg.id,
+        userId: leavingUserId,
+        name: "Leaving Member",
+        email: "leaving@college.edu",
+        role: "member",
+      });
+      const removedMember = await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: removedUserId,
+        name: "Removed Member",
+        email: "removed@college.edu",
+        role: "member",
+      });
+
+      const orgEvent = await ports.eventRepo.create({
+        organisationId: org.id,
+        title: "Design Sprint",
+        slug: "design-sprint",
+        description: "Sprint",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const otherEvent = await ports.eventRepo.create({
+        organisationId: otherOrg.id,
+        title: "Photo Walk",
+        slug: "photo-walk",
+        description: "Walk",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      await ports.eventRepo.assignRole(orgEvent.id, leavingUserId, "manager");
+      await ports.eventRepo.assignRole(orgEvent.id, removedUserId, "volunteer");
+      await ports.eventRepo.assignRole(otherEvent.id, leavingUserId, "viewer");
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "owner-token") return { userId: orgOwnerId, email: "design@college.edu" };
+        if (token === "leaving-token") return { userId: leavingUserId, email: "leaving@college.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // User unjoins the organisation -> their event role in that org is removed, other org intact
+      const leaveRes = await app.request(`/api/v1/communities/${org.id}/join`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer leaving-token" },
+      });
+      expect(leaveRes.status).toBe(200);
+
+      const orgRolesAfterLeave = await ports.eventRepo.findRoles(orgEvent.id);
+      expect(orgRolesAfterLeave.some((r) => r.userId === leavingUserId)).toBe(false);
+      expect(orgRolesAfterLeave.some((r) => r.userId === removedUserId)).toBe(true);
+
+      const otherRolesAfterLeave = await ports.eventRepo.findRoles(otherEvent.id);
+      expect(otherRolesAfterLeave.some((r) => r.userId === leavingUserId)).toBe(true);
+
+      // Owner removes member -> their event role in that org is also removed
+      const removeRes = await app.request(`/api/v1/org/members/${removedMember.id}`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer owner-token" },
+      });
+      expect(removeRes.status).toBe(200);
+
+      const orgRolesAfterRemove = await ports.eventRepo.findRoles(orgEvent.id);
+      expect(orgRolesAfterRemove).toHaveLength(0);
+    });
   });
 
   describe("organisation about", () => {

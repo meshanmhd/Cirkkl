@@ -310,6 +310,32 @@ function RegistrationModal({
     };
   }, []);
 
+  useEffect(() => {
+    if (currentStep !== "payment" || !isPaid || !selectedTicketId) return;
+    let cancelled = false;
+    setPaymentLoading(true);
+    setUpiUrl(null);
+    setOrderReference(null);
+    setPaymentAmount(null);
+    api.payments.create({ ticketId: selectedTicketId, eventId: event.id })
+      .then((data) => {
+        if (cancelled) return;
+        setUpiUrl(data.upiUri);
+        setOrderReference(data.orderReference);
+        setPaymentAmount(data.amount);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setStepError(getErrorMessage(err, "Failed to initialize payment"));
+      })
+      .finally(() => {
+        if (!cancelled) setPaymentLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStep, isPaid, selectedTicketId, event.id]);
+
   const selectedTicket = ticketTypes.find(t => t.id === selectedTicketId) || ticketTypes[0];
 
   const handleChange = (label: string, val: string) => {
@@ -357,30 +383,7 @@ function RegistrationModal({
     if (!validateCurrentStep()) return;
 
     if (currentStepIdx < steps.length - 1) {
-      const nextStepIdx = currentStepIdx + 1;
-      const nextStepName = steps[nextStepIdx];
-
-      if (nextStepName === "payment" && isPaid) {
-        setCurrentStepIdx(nextStepIdx);
-        setPaymentLoading(true);
-        setUpiUrl(null);
-        setOrderReference(null);
-        setPaymentAmount(null);
-        api.payments.create({ ticketId: selectedTicketId, eventId: event.id })
-          .then((data) => {
-            setUpiUrl(data.upiUri);
-            setOrderReference(data.orderReference);
-            setPaymentAmount(data.amount);
-          })
-          .catch((err: unknown) => {
-            setStepError(getErrorMessage(err, "Failed to initialize payment"));
-          })
-          .finally(() => {
-            setPaymentLoading(false);
-          });
-      } else {
-        setCurrentStepIdx(nextStepIdx);
-      }
+      setCurrentStepIdx(currentStepIdx + 1);
     }
   };
 
@@ -601,7 +604,7 @@ function RegistrationModal({
               <div className="flex flex-col gap-5">
                 <div className="flex flex-col items-center gap-1 bg-[#F7F7F8] rounded-[16px] p-5 border border-[#E5E5EA]">
                   <p className="text-[11px] font-semibold text-[#9E9EA7] uppercase tracking-wider">Scan & Pay</p>
-                  <p className="text-[24px] font-bold text-[#111111] tracking-tight mb-2">₹{paymentAmount || selectedTicket?.price || event.priceAmount || "0"}</p>
+                  <p className="text-[24px] font-bold text-[#111111] tracking-tight mb-2">₹{paymentAmount ?? selectedTicket?.price ?? event.priceAmount ?? "0"}</p>
 
                   {upiUrl ? (
                     <div className="bg-white p-2 rounded-xl shadow-sm border border-[#E5E5EA] transition-opacity animate-fade-in">

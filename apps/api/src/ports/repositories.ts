@@ -71,6 +71,7 @@ export interface EventRepo {
     role: string
   ): Promise<{ id: string; eventId: string; userId: string; role: string }>;
   removeRole(eventId: string, roleId: string): Promise<void>;
+  removeRolesForUserInOrg(orgId: string, userId: string): Promise<void>;
 }
 
 export interface TicketRepo {

@@ -418,6 +418,7 @@ export class EventService {
 
       if (input.tickets && Array.isArray(input.tickets)) {
         const existingTickets = await uow.ticketRepo.findByEventId(id);
+        const existingById = new Map(existingTickets.map((t) => [t.id, t]));
         const incomingIds = new Set(input.tickets.filter((t: any) => t.id).map((t: any) => t.id));
 
         for (const existingTicket of existingTickets) {
@@ -433,7 +434,7 @@ export class EventService {
         for (const incomingTicket of input.tickets) {
           const qty = incomingTicket.quantity != null && !isNaN(incomingTicket.quantity) ? incomingTicket.quantity : null;
           const isUnlimited = incomingTicket.unlimited ?? qty == null;
-          if (incomingTicket.id) {
+          if (incomingTicket.id && existingById.has(incomingTicket.id)) {
             await uow.ticketRepo.update(incomingTicket.id, {
               name: incomingTicket.name,
               price: incomingTicket.price,
@@ -542,11 +543,12 @@ export class EventService {
   }
 
   private async enrichDetail(event: Event, tickets: Ticket[], hosts: any[]): Promise<any> {
-    const [summary, speakers] = await Promise.all([
+    const [summary, speakers, ticketUsageFlags] = await Promise.all([
       this.enrichSummary(event),
       this.resolveSpeakers(event.speakers),
+      Promise.all(tickets.map((t) => this.ticketRepo.hasRegistrationsOrPayments(t.id))),
     ]);
-    const base = this.mapToDetail(event, tickets, hosts);
+    const base = this.mapToDetail(event, tickets, hosts, ticketUsageFlags);
     return {
       ...base,
       ...summary,
@@ -583,7 +585,7 @@ export class EventService {
     };
   }
 
-  private mapToDetail(event: Event, tickets: Ticket[], hosts: any[]): any {
+  private mapToDetail(event: Event, tickets: Ticket[], hosts: any[], ticketUsageFlags?: boolean[]): any {
     return {
       ...this.mapToSummary(event),
       description: event.description,
@@ -608,12 +610,13 @@ export class EventService {
       customFields: event.customFields || [],
       speakers: event.speakers || [],
       hosts: hosts || [],
-      ticketTypes: tickets.map((t) => ({
+      ticketTypes: tickets.map((t, idx) => ({
         id: t.id,
         name: t.name,
         price: t.price,
         quantity: t.totalQuantity != null && !isNaN(t.totalQuantity) ? t.totalQuantity : null,
         unlimited: t.unlimited ?? (t.totalQuantity == null || isNaN(t.totalQuantity)),
+        hasRegistrationsOrPayments: ticketUsageFlags ? Boolean(ticketUsageFlags[idx]) : false,
       })),
       totalRegistrations: 0,
       isFull: false,

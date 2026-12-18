@@ -23,6 +23,7 @@ import {
   Upload,
   ArrowUpRight,
   Info,
+  QrCode,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -38,6 +39,7 @@ import {
 } from "@/components/ui/select";
 import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import { ImageCropModal } from "@/components/ui/image-crop-modal";
+import { DigitalPassDialog } from "@/components/ui/DigitalPassDialog";
 import { api, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth/context";
 import type { UpdateProfileInput } from "@cirkkl/contracts";
@@ -358,6 +360,7 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
   const { refreshAuth } = useAuth();
   const [profile, setProfile] = useState<ProfileRecord>(initialProfile ?? {});
   const [activeSection, setActiveSection] = useState("profile");
+  const [qrOpen, setQrOpen] = useState(false);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [modalSection, setModalSection] = useState<ModalSectionId>("basic");
@@ -803,9 +806,19 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
                 </Avatar>
               </div>
 
-              <p className="text-[15px] font-bold text-[#111111] truncate">
-                {profile.full_name || "Your Name"}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[15px] font-bold text-[#111111] truncate">
+                  {profile.full_name || "Your Name"}
+                </p>
+                <button
+                  type="button"
+                  aria-label="Open My QR"
+                  onClick={() => setQrOpen(true)}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] transition-colors shrink-0 cursor-pointer"
+                >
+                  <QrCode size={17} strokeWidth={1.8} />
+                </button>
+              </div>
               {profile.bio?.trim() && (
                 <p className="text-[12px] text-[#6E6E73] mt-1 line-clamp-2 leading-relaxed">
                   {profile.bio}
@@ -1513,6 +1526,14 @@ export function ProfilePage({ profile: initialProfile }: { profile: ProfileRecor
           }
           setCropSession(null);
         }}
+      />
+      <DigitalPassDialog
+        open={qrOpen}
+        onOpenChange={setQrOpen}
+        fullName={profile.full_name || "Your Name"}
+        avatarUrl={profile.avatar_url}
+        userId={profile.id}
+        qrCode={profile.qr_id}
       />
     </div>
   );

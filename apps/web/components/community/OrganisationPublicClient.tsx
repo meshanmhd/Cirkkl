@@ -613,39 +613,69 @@ export default function OrganisationPublicClient({
                     key={item.id}
                     className="bg-white rounded-[20px] border border-[#E5E5EA] p-6"
                   >
-                    <div className="flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-[16px] font-bold text-[#111111]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2 flex-wrap min-w-0 pt-0.5">
+                        <h3 className="text-[16px] font-bold text-[#111111] tracking-tight">
                           {item.title}
                         </h3>
                         {item.isPinned && (
-                          <span title="Pinned" aria-label="Pinned" className="inline-flex items-center text-[#9E9EA7] shrink-0">
-                            <Pin size={14} />
+                          <span
+                            title="Pinned"
+                            aria-label="Pinned"
+                            className="inline-flex items-center justify-center text-[#8E8E93] shrink-0"
+                          >
+                            <Pin size={16} className="fill-[#8E8E93] text-[#8E8E93] rotate-45" />
                           </span>
                         )}
                       </div>
-                      <span className="text-[12px] text-[#9E9EA7]">
-                        {item.isEdited
-                          ? `Edited | ${formatAnnouncementTime(item.updatedAt || item.createdAt)}`
-                          : formatAnnouncementTime(item.createdAt)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[12px] text-[#9E9EA7]">
+                          {item.isEdited
+                            ? `Edited | ${formatAnnouncementTime(item.updatedAt || item.createdAt)}`
+                            : formatAnnouncementTime(item.createdAt)}
+                        </span>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            className="w-8 h-8 -mr-1.5 rounded-full text-[#9E9EA7] hover:text-[#111111] hover:bg-[#F0F0F3] transition-colors flex items-center justify-center shrink-0 focus:outline-none"
+                            aria-label="Announcement options"
+                          >
+                            <MoreHorizontal size={16} />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            side="bottom"
+                            align="end"
+                            sideOffset={-32}
+                            className="w-40 rounded-2xl border border-[#E5E5EA] bg-white p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
+                          >
+                            <DropdownMenuItem
+                              variant="destructive"
+                              className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-red-600 cursor-pointer hover:bg-red-50 hover:text-red-700 focus:bg-red-50 focus:text-red-700 transition-colors"
+                            >
+                              <Flag size={14} />
+                              <span>Report</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </div>
-                    <p className="mt-2.5 text-[14px] text-[#48484A] leading-relaxed whitespace-pre-line">
+                    <p className="mt-2 text-[14px] text-[#3A3A3C] leading-relaxed whitespace-pre-line">
                       {item.body}
                     </p>
                     {item.links && item.links.length > 0 && (
-                      <div className="mt-3.5 flex flex-wrap gap-2">
+                      <div className="mt-3 flex flex-col gap-1.5">
                         {item.links.map((link, idx) => (
                           <a
                             key={idx}
                             href={normalizeUrl(link)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E5E5EA] bg-[#FAFAFB] text-[12px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-colors max-w-xs"
+                            className="group inline-flex items-center gap-1.5 text-[13px] font-medium text-[#111111] w-fit max-w-full"
                           >
-                            <Link2 size={12} className="text-[#6E6E73] shrink-0" />
-                            <span className="truncate">{link.replace(/^https?:\/\/(www\.)?/i, "")}</span>
-                            <ArrowUpRight size={12} className="text-[#9E9EA7] shrink-0" />
+                            <Link2 size={13} className="text-[#6E6E73] group-hover:text-[#111111] shrink-0 transition-colors" />
+                            <span className="truncate underline decoration-[#D1D1D6] underline-offset-4 group-hover:decoration-[#111111] transition-colors">
+                              {link.replace(/^https?:\/\/(www\.)?/i, "")}
+                            </span>
+                            <ArrowUpRight size={13} className="text-[#9E9EA7] group-hover:text-[#111111] shrink-0 transition-colors" />
                           </a>
                         ))}
                       </div>

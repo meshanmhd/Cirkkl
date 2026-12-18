@@ -7,7 +7,7 @@ import {
   ArrowLeft, Image as ImageIcon, Plus, X, Loader2,
   Upload, Globe, MapPin, Wifi, Car, UtensilsCrossed,
   Calendar, Users, FileText, Tag, Trash2, ChevronDown, Check,
-  Info, ListPlus, Mic, Search, Eye, RefreshCw, Lock
+  Info, ListPlus, Mic, Search, Eye, RefreshCw, Pencil
 } from "lucide-react";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -16,6 +16,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImageUploadZone } from "@/components/ui/image-upload-zone";
+import {
+  CapacityInput,
+  CustomFieldFormModal,
+  EVENT_FIELD_TYPES,
+  LockedManualApprovalCard,
+  TicketFormModal,
+} from "@/components/dashboard/EventFormModals";
 import {
   IMAGE_ACCEPT,
   IMAGE_PRESETS,
@@ -45,7 +52,7 @@ const SECTIONS = [
 ];
 
 type CustomField = { id: string; label: string; type: string; required: boolean; options: string };
-type TicketType = { id: string; name: string; price: string; quantity: string; unlimited: boolean };
+type TicketType = { id: string; name: string; price: string; quantity: string; unlimited: boolean; hasRegistrationsOrPayments?: boolean };
 type ImageState = { file: File | null; preview: string | null };
 type Speaker = { id: string; name: string; subtext: string; imageFile: File | null; imageUrl: string };
 type Member = { id: string; name: string; avatar_url?: string };
@@ -167,14 +174,11 @@ function CustomSelect({ options, value, onChange, placeholder }: {
   );
 }
 
-function SectionCard({ id, title, subtitle, action, children }: { id: string; title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode }) {
+function SectionCard({ id, title, action, children }: { id: string; title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div id={id} className="bg-white rounded-[20px] border border-[#E5E5EA] scroll-mt-24 flex flex-col">
-      <div className="px-6 py-4 border-b border-[#E5E5EA] rounded-t-[20px] flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-[15px] font-bold text-[#111111]">{title}</h2>
-          {subtitle && <p className="text-[12px] text-[#6E6E73] mt-1 leading-relaxed max-w-lg">{subtitle}</p>}
-        </div>
+      <div className="px-6 py-4 border-b border-[#E5E5EA] rounded-t-[20px] flex items-center justify-between gap-4">
+        <h2 className="text-[15px] font-bold text-[#111111]">{title}</h2>
         {action && <div className="shrink-0">{action}</div>}
       </div>
       <div className="p-6 flex flex-col gap-5 rounded-b-[20px]">{children}</div>
@@ -303,15 +307,31 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
   const set = (key: string, val: any) => setForm(f => ({ ...f, [key]: val }));
 
   const [tickets, setTickets] = useState<TicketType[]>([]);
-  const addTicket = () => setTickets(t => [...t, { id: Date.now().toString(), name: "", price: "", quantity: "", unlimited: false }]);
-  const updateTicket = (id: string, key: keyof TicketType, val: string | boolean) =>
-    setTickets(t => t.map(tt => tt.id === id ? { ...tt, [key]: val } : tt));
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [editingTicket, setEditingTicket] = useState<TicketType | null>(null);
+  const saveTicket = (saved: TicketType) => {
+    setTickets(prev =>
+      prev.some(t => t.id === saved.id)
+        ? prev.map(t => (t.id === saved.id ? saved : t))
+        : [...prev, saved]
+    );
+    setTicketModalOpen(false);
+    setEditingTicket(null);
+  };
   const removeTicket = (id: string) => setTickets(t => t.filter(tt => tt.id !== id));
 
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
-  const addCustomField = () => setCustomFields(f => [...f, { id: crypto.randomUUID(), label: "", type: "text", required: false, options: "" }]);
-  const updateField = (id: string, key: keyof CustomField, val: any) =>
-    setCustomFields(f => f.map(ff => ff.id === id ? { ...ff, [key]: val } : ff));
+  const [fieldModalOpen, setFieldModalOpen] = useState(false);
+  const [editingField, setEditingField] = useState<CustomField | null>(null);
+  const saveCustomField = (saved: CustomField) => {
+    setCustomFields(prev =>
+      prev.some(f => f.id === saved.id)
+        ? prev.map(f => (f.id === saved.id ? saved : f))
+        : [...prev, saved]
+    );
+    setFieldModalOpen(false);
+    setEditingField(null);
+  };
   const removeField = (id: string) => setCustomFields(f => f.filter(ff => ff.id !== id));
 
   const toggleHost = (memberId: string) => {
@@ -405,6 +425,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
             price: t.price?.toString() || "0",
             quantity: t.quantity !== null && t.quantity !== undefined ? t.quantity.toString() : "",
             unlimited: t.quantity === null || t.quantity === undefined || Boolean(t.unlimited),
+            hasRegistrationsOrPayments: Boolean(t.hasRegistrationsOrPayments),
           })));
         }
         if (data.customFields) {
@@ -440,6 +461,9 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
       if (!form.title.trim()) throw new Error("Event Title is required.");
       if (!form.description.trim()) throw new Error("Description is required.");
       if (!form.startDate) throw new Error("Start Date is required.");
+      if (!form.startTime) throw new Error("Start Time is required.");
+      if (!form.endDate) throw new Error("End Date is required.");
+      if (!form.endTime) throw new Error("End Time is required.");
       if ((form.locationType === "physical" || form.locationType === "hybrid") && !form.venue.trim()) {
         throw new Error("Venue Name is required.");
       }
@@ -628,7 +652,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
               <FormInput label="Category">
                 <CustomSelect options={CATEGORIES} value={form.category} onChange={v => set("category", v)} />
               </FormInput>
-              <FormInput label="Tags" hint="Max 6 tags. Press Enter or comma to add.">
+              <FormInput label="Tags">
                 <TagInput value={tags} onChange={setTags} />
               </FormInput>
             </div>
@@ -646,8 +670,36 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
         <div ref={el => { sectionRefs.current["media"] = el; }} id="media" className="scroll-mt-24">
           <SectionCard id="media" title="Cover Media">
             <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-6 items-start">
-              <ImageUploadZone label="Banner Image" hint="16:9 · 1920×1080" aspectClass="aspect-[16/9]" maxBytes={IMAGE_PRESETS.eventBanner.maxBytes} value={banner} onChange={setBanner} required />
-              <ImageUploadZone label="Poster Image" hint="9:16 · Portrait" aspectClass="aspect-[9/16]" maxBytes={IMAGE_PRESETS.eventPoster.maxBytes} value={poster} onChange={setPoster} required />
+              <ImageUploadZone
+                label="Banner Image"
+                hint="16:9 · 1920×1080"
+                aspectClass="aspect-[16/9]"
+                maxBytes={IMAGE_PRESETS.eventBanner.maxBytes}
+                value={banner}
+                onChange={setBanner}
+                crop={{
+                  aspectRatio: 16 / 9,
+                  targetWidth: 1920,
+                  targetHeight: 1080,
+                  baseFileName: "event-banner",
+                }}
+                required
+              />
+              <ImageUploadZone
+                label="Poster Image"
+                hint="9:16 · Portrait"
+                aspectClass="aspect-[9/16]"
+                maxBytes={IMAGE_PRESETS.eventPoster.maxBytes}
+                value={poster}
+                onChange={setPoster}
+                crop={{
+                  aspectRatio: 9 / 16,
+                  targetWidth: 1080,
+                  targetHeight: 1920,
+                  baseFileName: "event-poster",
+                }}
+                required
+              />
             </div>
           </SectionCard>
         </div>
@@ -670,7 +722,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
               <FormInput label="Start Time" required>
                 <input type="time" className={inputCls} value={form.startTime} onChange={e => set("startTime", e.target.value)} required />
               </FormInput>
-              <FormInput label="End Date">
+              <FormInput label="End Date" required>
                 <Popover>
                   <PopoverTrigger className={`w-full flex items-center justify-between px-4 py-2.5 rounded-xl border border-[#E5E5EA] bg-white text-[14px] text-left focus:outline-none focus:border-[#cfe467] focus:ring-2 focus:ring-[#cfe467]/20 transition-all ${!form.endDate ? 'text-[#9E9EA7]' : 'text-[#111111]'}`}>
                     {safeDate(form.endDate) ? format(safeDate(form.endDate)!, "MMM d, yyyy") : <span>Select date</span>}
@@ -681,8 +733,8 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
                   </PopoverContent>
                 </Popover>
               </FormInput>
-              <FormInput label="End Time">
-                <input type="time" className={inputCls} value={form.endTime} onChange={e => set("endTime", e.target.value)} />
+              <FormInput label="End Time" required>
+                <input type="time" className={inputCls} value={form.endTime} onChange={e => set("endTime", e.target.value)} required />
               </FormInput>
             </div>
           </SectionCard>
@@ -709,7 +761,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
                     <input className={inputCls} placeholder="City" value={form.city} onChange={e => set("city", e.target.value)} />
                   </FormInput>
                 </div>
-                <FormInput label="Location Link" hint="Google Maps link or similar">
+                <FormInput label="Location Link">
                   <input className={inputCls} placeholder="https://maps.google.com/..." value={form.locationLink} onChange={e => set("locationLink", e.target.value)} />
                 </FormInput>
               </div>
@@ -766,62 +818,93 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
             )}
 
             {form.price === "paid" && (
-              <div className="rounded-[20px] bg-transparent border-2 border-dotted border-[#E5E5EA] p-5 flex flex-col gap-5 mt-2">
-                <div className="flex items-center justify-between">
-                  <p className="text-[13px] font-bold text-[#111111]">Ticket Types</p>
-                  <button type="button" onClick={addTicket} className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-white border border-[#E5E5EA] hover:bg-[#F5F5F7] transition-colors text-[#111111]">
+              <div className="flex flex-col gap-3 pt-2 border-t border-[#F0F0F3]">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-[13px] font-semibold text-[#111111]">
+                    Ticket Types <span className="text-red-500">*</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTicket(null);
+                      setTicketModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-white border border-[#E5E5EA] hover:bg-[#F5F5F7] transition-colors text-[#111111] shrink-0"
+                  >
                     <Plus size={12} strokeWidth={2.5} /> Add Ticket
                   </button>
                 </div>
-                {tickets.length === 0 && (
-                  <p className="text-[12px] text-[#6E6E73] text-center py-3">Click "Add Ticket" to define ticket types.</p>
-                )}
-                {tickets.map((t, i) => (
-                  <div key={t.id} className="bg-white rounded-[16px] border-2 border-dotted border-[#E5E5EA] p-5 flex flex-col gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300 hover:border-[#D1D1D6] transition-all">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13px] font-bold text-[#6E6E73]">Ticket {i + 1}</span>
-                      <button type="button" onClick={() => removeTicket(t.id)} className="text-[#6E6E73] hover:text-red-500 transition-colors"><Trash2 size={14} /></button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <FormInput label="Name">
-                        <input className={inputCls} placeholder="General" value={t.name} onChange={e => updateTicket(t.id, "name", e.target.value)} />
-                      </FormInput>
-                      <FormInput label="Price (₹)">
-                        <input type="number" min="0" className={inputCls} placeholder="500" value={t.price} onChange={e => updateTicket(t.id, "price", e.target.value.replace('-', ''))} />
-                      </FormInput>
-                    </div>
-                    <div className="flex gap-4 items-start">
-                      <div className="flex-1">
-                        <FormInput label="Quantity">
-                          <div className={`flex items-center px-4 py-2.5 rounded-xl border transition-all ${t.unlimited ? 'bg-[#F5F5F7] border-[#E5E5EA]' : 'bg-white border-[#E5E5EA] focus-within:border-[#cfe467] focus-within:ring-2 focus-within:ring-[#cfe467]/20'}`}>
-                            <input
-                              type="number"
-                              min="0"
-                              disabled={t.unlimited}
-                              className="flex-1 w-full bg-transparent text-[14px] text-[#111111] placeholder:text-[#9E9EA7] outline-none disabled:opacity-50"
-                              placeholder="e.g. 100"
-                              value={t.quantity}
-                              onChange={e => updateTicket(t.id, "quantity", e.target.value.replace('-', ''))}
-                            />
-                            <div className="w-px h-5 bg-[#E5E5EA] mx-3 shrink-0" />
-                            <label className="flex items-center gap-2 cursor-pointer select-none shrink-0">
-                              <input
-                                type="checkbox"
-                                className="w-4 h-4 accent-[#111111] rounded cursor-pointer"
-                                checked={t.unlimited}
-                                onChange={e => {
-                                  updateTicket(t.id, "unlimited", e.target.checked);
-                                  if (e.target.checked) updateTicket(t.id, "quantity", "");
-                                }}
-                              />
-                              <span className="text-[13px] font-semibold text-[#6E6E73]">Unlimited</span>
-                            </label>
+
+                {tickets.length === 0 ? (
+                  <p className="text-[12.5px] text-[#9E9EA7] text-center py-4 bg-[#FAFAFB] rounded-xl border border-dashed border-[#E5E5EA]">
+                    No ticket types added.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    {tickets.map((t) => (
+                      <div
+                        key={t.id}
+                        className="bg-white rounded-xl border border-[#E5E5EA] px-4 py-3 flex items-center justify-between gap-4 hover:border-[#D1D1D6] transition-colors"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <span className="text-[14px] font-semibold text-[#111111] truncate">
+                              {t.name}
+                            </span>
+                            <span className="text-[12px] font-semibold text-[#111111] px-2 py-0.5 rounded-md bg-[#F5F5F7]">
+                              {Number(t.price) > 0 ? `₹${t.price}` : "Free"}
+                            </span>
                           </div>
-                        </FormInput>
+                          <p className="text-[12px] text-[#6E6E73] mt-0.5">
+                            {t.unlimited ? "Unlimited spots" : `${t.quantity || 0} spots`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTicket(t);
+                              setTicketModalOpen(true);
+                            }}
+                            className="w-8 h-8 rounded-lg text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] flex items-center justify-center transition-colors"
+                            aria-label={`Edit ${t.name}`}
+                            title="Edit ticket"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          {t.hasRegistrationsOrPayments ? (
+                            <div className="group/del relative inline-flex">
+                              <button
+                                type="button"
+                                disabled
+                                className="w-8 h-8 rounded-lg text-[#9E9EA7] opacity-50 cursor-not-allowed flex items-center justify-center"
+                                aria-label={`Cannot delete ticket tier '${t.name}' as it has existing registrations or payments`}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                              <span
+                                role="tooltip"
+                                className="pointer-events-none absolute right-0 bottom-full mb-2 w-60 rounded-lg bg-[#111111] px-2.5 py-1.5 text-[11px] font-medium text-white shadow-md opacity-0 group-hover/del:opacity-100 group-focus-within/del:opacity-100 transition-opacity z-30 leading-snug"
+                              >
+                                Cannot delete ticket tier &apos;{t.name}&apos; as it has existing registrations or payments
+                              </span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => removeTicket(t.id)}
+                              className="w-8 h-8 rounded-lg text-[#6E6E73] hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors"
+                              aria-label={`Delete ${t.name}`}
+                              title="Delete ticket"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             )}
 
@@ -851,15 +934,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
               <FormInput label="Approval Mode">
                 {form.price === "paid" ? (
-                  <div className="flex items-center gap-2 p-3 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA]">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-[#E5E5EA] flex items-center justify-center shrink-0">
-                      <Lock size={14} className="text-[#9E9EA7]" />
-                    </div>
-                    <div>
-                      <p className="text-[13px] font-semibold text-[#111111]">Manual Approval (Locked)</p>
-                      <p className="text-[11px] text-[#6E6E73] mt-0.5">Paid events require manual approval.</p>
-                    </div>
-                  </div>
+                  <LockedManualApprovalCard />
                 ) : (
                   <TabSwitcher
                     options={[{ value: "false", label: "Auto-Approve" }, { value: "true", label: "Manual Approval" }]}
@@ -870,30 +945,15 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
               </FormInput>
 
               <FormInput label="Max Capacity">
-                <div className={`flex items-center px-4 py-2.5 rounded-xl border transition-all ${isUnlimitedCapacity ? 'bg-[#F5F5F7] border-[#E5E5EA]' : 'bg-white border-[#E5E5EA] focus-within:border-[#cfe467] focus-within:ring-2 focus-within:ring-[#cfe467]/20'}`}>
-                  <input
-                    type="number"
-                    min="0"
-                    disabled={isUnlimitedCapacity}
-                    className="flex-1 w-full bg-transparent text-[14px] text-[#111111] placeholder:text-[#9E9EA7] outline-none disabled:opacity-50"
-                    placeholder="e.g. 200"
-                    value={form.capacity}
-                    onChange={e => set("capacity", e.target.value.replace('-', ''))}
-                  />
-                  <div className="w-px h-5 bg-[#E5E5EA] mx-3 shrink-0" />
-                  <label className="flex items-center gap-2 cursor-pointer select-none shrink-0">
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4 accent-[#111111] rounded cursor-pointer"
-                      checked={isUnlimitedCapacity}
-                      onChange={e => {
-                        setIsUnlimitedCapacity(e.target.checked);
-                        if (e.target.checked) set("capacity", "");
-                      }}
-                    />
-                    <span className="text-[13px] font-semibold text-[#6E6E73]">Unlimited</span>
-                  </label>
-                </div>
+                <CapacityInput
+                  value={form.capacity}
+                  unlimited={isUnlimitedCapacity}
+                  onChangeValue={(val) => set("capacity", val)}
+                  onToggleUnlimited={(next) => {
+                    setIsUnlimitedCapacity(next);
+                    if (next) set("capacity", "");
+                  }}
+                />
               </FormInput>
             </div>
 
@@ -904,48 +964,82 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
         <div ref={el => { sectionRefs.current["custom_fields"] = el; }} id="custom_fields" className="scroll-mt-24">
           <SectionCard
             id="custom_fields"
-            title="Custom Registration Fields"
-            subtitle="Leave empty for one-slide registration."
+            title="Custom Fields"
             action={
-              <button type="button" onClick={addCustomField} className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-white border border-[#E5E5EA] hover:bg-[#F5F5F7] transition-colors text-[#111111]">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingField(null);
+                  setFieldModalOpen(true);
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-white border border-[#E5E5EA] hover:bg-[#F5F5F7] transition-colors text-[#111111]"
+              >
                 <Plus size={12} strokeWidth={2.5} /> Add Field
               </button>
             }
           >
-            <div className="flex flex-col gap-5">
-
-              <div className="flex flex-col gap-4">
-                {customFields.map((field, i) => (
-                  <div key={field.id} className="bg-white rounded-[16px] border-2 border-dotted border-[#E5E5EA] p-5 flex flex-col gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300 hover:border-[#D1D1D6] transition-all">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13px] font-bold text-[#6E6E73]">Field {i + 1}</span>
-                      <button type="button" onClick={() => removeField(field.id)} className="text-[#6E6E73] hover:text-red-500 transition-colors"><Trash2 size={14} /></button>
+            {customFields.length === 0 ? (
+              <p className="text-[12.5px] text-[#9E9EA7] text-center py-4 bg-[#FAFAFB] rounded-xl border border-dashed border-[#E5E5EA]">
+                No custom fields added.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {customFields.map((field) => {
+                  const typeLabel =
+                    EVENT_FIELD_TYPES.find((ft) => ft.value === field.type)?.label || field.type;
+                  return (
+                    <div
+                      key={field.id}
+                      className="bg-white rounded-xl border border-[#E5E5EA] px-4 py-3 flex items-center justify-between gap-4 hover:border-[#D1D1D6] transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[14px] font-semibold text-[#111111] truncate">
+                            {field.label}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#6E6E73] px-2 py-0.5 rounded-md bg-[#F5F5F7]">
+                            {typeLabel}
+                          </span>
+                          {field.required && (
+                            <span className="text-[11px] font-semibold text-red-600 px-2 py-0.5 rounded-md bg-red-50">
+                              Required
+                            </span>
+                          )}
+                        </div>
+                        {field.type === "select" && field.options && (
+                          <p className="text-[12px] text-[#6E6E73] mt-0.5 truncate">
+                            Options: {field.options}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingField(field);
+                            setFieldModalOpen(true);
+                          }}
+                          className="w-8 h-8 rounded-lg text-[#6E6E73] hover:text-[#111111] hover:bg-[#F5F5F7] flex items-center justify-center transition-colors"
+                          aria-label={`Edit ${field.label}`}
+                          title="Edit field"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeField(field.id)}
+                          className="w-8 h-8 rounded-lg text-[#6E6E73] hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors"
+                          aria-label={`Delete ${field.label}`}
+                          title="Delete field"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <FormInput label="Label">
-                        <input className={inputCls} placeholder="e.g. Roll Number" value={field.label} onChange={e => updateField(field.id, "label", e.target.value)} />
-                      </FormInput>
-                      <FormInput label="Field Type">
-                        <CustomSelect
-                          options={FIELD_TYPES}
-                          value={field.type}
-                          onChange={v => updateField(field.id, "type", v)}
-                        />
-                      </FormInput>
-                    </div>
-                    {field.type === "select" && (
-                      <FormInput label="Options (comma separated)">
-                        <input className={inputCls} placeholder="Option A, Option B, Option C" value={field.options} onChange={e => updateField(field.id, "options", e.target.value)} />
-                      </FormInput>
-                    )}
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input type="checkbox" checked={field.required} onChange={e => updateField(field.id, "required", e.target.checked)} className="w-4 h-4 accent-[#111111] rounded" />
-                      <span className="text-[13px] text-[#111111]">Required field</span>
-                    </label>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-            </div>
+            )}
           </SectionCard>
         </div>
 
@@ -954,14 +1048,13 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
           <SectionCard
             id="hosts_speakers"
             title="Hosts & Speakers"
-            subtitle="Select members to host this event, and add external speakers."
           >
             <div className="flex flex-col gap-6">
 
               {/* Hosts */}
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-[13px] font-bold text-[#111111]">Hosts</p>
+                  <p className="text-[13px] font-semibold text-[#111111]">Hosts</p>
                   <button
                     type="button"
                     onClick={() => {
@@ -975,7 +1068,7 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
                 </div>
 
                 {hosts.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {availableMembers.filter(m => hosts.includes(m.id)).map(member => (
                       <div key={member.id} className="flex items-center justify-between p-3 rounded-xl border border-[#E5E5EA] bg-white">
                         <div className="flex items-center gap-3">
@@ -995,25 +1088,27 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
                     ))}
                   </div>
                 ) : (
-                  <div className="p-4 bg-[#F9F9FB] rounded-xl border border-[#E5E5EA] text-center">
-                    <p className="text-[12px] text-[#6E6E73]">No hosts added. Click "Add Host" to select members.</p>
-                  </div>
+                  <p className="text-[12.5px] text-[#9E9EA7] text-center py-4 bg-[#FAFAFB] rounded-xl border border-dashed border-[#E5E5EA]">
+                    No hosts selected.
+                  </p>
                 )}
               </div>
 
               {/* Speakers */}
-              <div className="pt-4 border-t border-[#E5E5EA] flex flex-col gap-4">
+              <div className="pt-5 border-t border-[#F0F0F3] flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-[13px] font-bold text-[#111111]">External Speakers</p>
+                  <p className="text-[13px] font-semibold text-[#111111]">External Speakers</p>
                   <button type="button" onClick={addSpeaker} className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-white border border-[#E5E5EA] hover:bg-[#F5F5F7] transition-colors text-[#111111]">
                     <Plus size={12} strokeWidth={2.5} /> Add Speaker
                   </button>
                 </div>
                 {speakers.length === 0 && (
-                  <p className="text-[12px] text-[#6E6E73] text-center py-2">No external speakers added yet.</p>
+                  <p className="text-[12.5px] text-[#9E9EA7] text-center py-4 bg-[#FAFAFB] rounded-xl border border-dashed border-[#E5E5EA]">
+                    No speakers added.
+                  </p>
                 )}
                 {speakers.map((s, i) => (
-                  <div key={s.id} className="bg-white rounded-[16px] border-2 border-dotted border-[#E5E5EA] p-5 flex flex-col gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300 hover:border-[#D1D1D6] transition-all">
+                  <div key={s.id} className="bg-white rounded-xl border border-[#E5E5EA] p-4 flex flex-col gap-4 hover:border-[#D1D1D6] transition-colors">
                     <div className="flex items-center justify-between">
                       <span className="text-[13px] font-bold text-[#6E6E73]">Speaker {i + 1}</span>
                       <button type="button" onClick={() => removeSpeaker(s.id)} className="text-[#6E6E73] hover:text-red-500 transition-colors"><Trash2 size={14} /></button>
@@ -1194,6 +1289,27 @@ export function EventEditClient({ basePath = "/dashboard/events" }: { basePath?:
           </div>
         </div>
       )}
+      <TicketFormModal
+        key={editingTicket ? `ticket-edit-${editingTicket.id}` : ticketModalOpen ? "ticket-new" : "ticket-closed"}
+        open={ticketModalOpen}
+        initialTicket={editingTicket}
+        onClose={() => {
+          setTicketModalOpen(false);
+          setEditingTicket(null);
+        }}
+        onSave={saveTicket}
+      />
+
+      <CustomFieldFormModal
+        key={editingField ? `field-edit-${editingField.id}` : fieldModalOpen ? "field-new" : "field-closed"}
+        open={fieldModalOpen}
+        initialField={editingField}
+        onClose={() => {
+          setFieldModalOpen(false);
+          setEditingField(null);
+        }}
+        onSave={saveCustomField}
+      />
     </div>
   );
 }

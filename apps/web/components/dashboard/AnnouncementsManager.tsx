@@ -229,91 +229,99 @@ export function AnnouncementsManager({ initialAnnouncements }: AnnouncementsMana
                 item.isEdited && item.updatedAt ? item.updatedAt : item.createdAt
               );
               return (
-                <div
+                <article
                   key={item.id}
-                  className="px-6 py-5 flex items-start justify-between gap-4 hover:bg-[#FAFAFA] transition-colors"
+                  className="px-6 py-5 hover:bg-[#FAFAFA]/70 transition-colors"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-[15px] font-semibold text-[#111111]">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0 pt-0.5">
+                      <h3 className="text-[15px] font-bold text-[#111111] tracking-tight">
                         {item.title}
                       </h3>
                       {item.isPinned && (
-                        <span title="Pinned" aria-label="Pinned" className="inline-flex items-center text-[#9E9EA7] shrink-0">
-                          <Pin size={14} />
+                        <span
+                          title="Pinned"
+                          aria-label="Pinned"
+                          className="inline-flex items-center justify-center text-[#8E8E93] shrink-0"
+                        >
+                          <Pin size={16} className="fill-[#8E8E93] text-[#8E8E93] rotate-45" />
                         </span>
                       )}
                     </div>
-                    <p className="mt-1.5 text-[13px] text-[#48484A] leading-relaxed whitespace-pre-line">
-                      {item.body}
-                    </p>
-                    {item.links && item.links.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {item.links.map((link, idx) => (
-                          <a
-                            key={idx}
-                            href={normalizeUrl(link)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#E5E5EA] bg-white text-[12px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-colors max-w-xs"
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11.5px] text-[#9E9EA7]">
+                        {item.isEdited ? `Edited | ${displayTime}` : displayTime}
+                      </span>
+                      {(canEdit || canDelete) && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            disabled={deletingId === item.id}
+                            className="w-8 h-8 -mr-1.5 rounded-full text-[#9E9EA7] hover:text-[#111111] hover:bg-[#F0F0F3] transition-colors flex items-center justify-center shrink-0 focus:outline-none disabled:opacity-50"
+                            aria-label="Announcement options"
                           >
-                            <Link2 size={12} className="text-[#6E6E73] shrink-0" />
-                            <span className="truncate">
-                              {link.replace(/^https?:\/\/(www\.)?/i, "")}
-                            </span>
-                            <ArrowUpRight size={12} className="text-[#9E9EA7] shrink-0" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                    <p className="mt-2 text-[11px] text-[#9E9EA7]">
-                      {item.isEdited ? `Edited | ${displayTime}` : displayTime}
-                    </p>
+                            {deletingId === item.id ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : (
+                              <MoreHorizontal size={16} />
+                            )}
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            side="bottom"
+                            align="end"
+                            sideOffset={-32}
+                            className="w-40 rounded-2xl border border-[#E5E5EA] bg-white p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
+                          >
+                            {canEdit && (
+                              <DropdownMenuItem
+                                onClick={() => openEditModal(item)}
+                                className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#111111] cursor-pointer focus:bg-[#F5F5F7]"
+                              >
+                                <Pencil size={14} className="text-[#6E6E73]" />
+                                <span>Edit</span>
+                              </DropdownMenuItem>
+                            )}
+                            {canEdit && canDelete && <DropdownMenuSeparator className="my-1 bg-[#F0F0F3]" />}
+                            {canDelete && (
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => handleDelete(item.id)}
+                                className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-red-600 cursor-pointer hover:bg-red-50 hover:text-red-700 focus:bg-red-50 focus:text-red-700 transition-colors"
+                              >
+                                <Trash2 size={14} />
+                                <span>Delete</span>
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
                   </div>
 
-                  {(canEdit || canDelete) && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        disabled={deletingId === item.id}
-                        className="w-8 h-8 rounded-lg text-[#9E9EA7] hover:text-[#111111] hover:bg-[#F0F0F3] transition-colors flex items-center justify-center shrink-0 focus:outline-none disabled:opacity-50"
-                        aria-label="Announcement options"
-                      >
-                        {deletingId === item.id ? (
-                          <Loader2 size={15} className="animate-spin" />
-                        ) : (
-                          <MoreHorizontal size={16} />
-                        )}
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        side="bottom"
-                        align="end"
-                        sideOffset={-32}
-                        className="w-40 rounded-2xl border border-[#E5E5EA] bg-white p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
-                      >
-                        {canEdit && (
-                          <DropdownMenuItem
-                            onClick={() => openEditModal(item)}
-                            className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-[#111111] cursor-pointer focus:bg-[#F5F5F7]"
-                          >
-                            <Pencil size={14} className="text-[#6E6E73]" />
-                            <span>Edit</span>
-                          </DropdownMenuItem>
-                        )}
-                        {canEdit && canDelete && <DropdownMenuSeparator className="my-1 bg-[#F0F0F3]" />}
-                        {canDelete && (
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={() => handleDelete(item.id)}
-                            className="gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-red-600 cursor-pointer hover:bg-red-50 hover:text-red-700 focus:bg-red-50 focus:text-red-700 transition-colors"
-                          >
-                            <Trash2 size={14} />
-                            <span>Delete</span>
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                  <p className="mt-2 text-[14px] text-[#3A3A3C] leading-relaxed whitespace-pre-line">
+                    {item.body}
+                  </p>
+
+                  {item.links && item.links.length > 0 && (
+                    <div className="mt-3 flex flex-col gap-1.5">
+                      {item.links.map((link, idx) => (
+                        <a
+                          key={idx}
+                          href={normalizeUrl(link)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group inline-flex items-center gap-1.5 text-[13px] font-medium text-[#111111] w-fit max-w-full"
+                        >
+                          <Link2 size={13} className="text-[#6E6E73] group-hover:text-[#111111] shrink-0 transition-colors" />
+                          <span className="truncate underline decoration-[#D1D1D6] underline-offset-4 group-hover:decoration-[#111111] transition-colors">
+                            {link.replace(/^https?:\/\/(www\.)?/i, "")}
+                          </span>
+                          <ArrowUpRight size={13} className="text-[#9E9EA7] group-hover:text-[#111111] shrink-0 transition-colors" />
+                        </a>
+                      ))}
+                    </div>
                   )}
-                </div>
+                </article>
               );
             })}
           </div>

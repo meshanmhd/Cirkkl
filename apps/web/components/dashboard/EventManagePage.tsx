@@ -7,7 +7,7 @@ import { api, getErrorMessage, type OrgPermission } from "@/lib/api";
 import {
   ArrowLeft, LayoutDashboard, Users, CheckSquare, Shield,
   Calendar, MapPin, Globe, Tag, Eye, EyeOff,
-  Edit, Trash2, Search, Check, X, AlertTriangle, UserPlus, Download, ScanLine, Image as ImageIcon, MoreHorizontal, RefreshCw, ChevronDown, Plus, FileText, CheckCircle2, Clock, Link2
+  Edit, Trash2, Search, Check, X, AlertTriangle, Info, Download, ScanLine, Image as ImageIcon, MoreHorizontal, RefreshCw, ChevronDown, Plus, FileText, CheckCircle2, Clock, Link2
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DotQRCode } from "@/components/ui/DotQRCode";
 
 const SECTIONS = [
@@ -141,6 +142,9 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
   const [addRoleOpen, setAddRoleOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<any>(null);
   const [addRoleMember, setAddRoleMember] = useState<string>("");
+  const [memberDropdownOpen, setMemberDropdownOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [addRoleValue, setAddRoleValue] = useState("viewer");
   const [savingRole, setSavingRole] = useState(false);
   const [roleToDelete, setRoleToDelete] = useState<any>(null);
@@ -184,6 +188,26 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
     dedupedMembers.forEach(mObj => { m[mObj.userId] = mObj; });
     return m;
   }, [dedupedMembers]);
+
+  const availableRoleMembers = useMemo(
+    () => dedupedMembers.filter((m) => !eventRoles.some((er: any) => er.user_id === m.userId)),
+    [dedupedMembers, eventRoles]
+  );
+
+  const filteredRoleMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return availableRoleMembers;
+    return availableRoleMembers.filter(
+      (m) =>
+        (m.full_name || "").toLowerCase().includes(q) ||
+        (m.email || "").toLowerCase().includes(q)
+    );
+  }, [availableRoleMembers, memberSearch]);
+
+  const selectedRoleMember = useMemo(
+    () => availableRoleMembers.find((m) => m.userId === addRoleMember) ?? null,
+    [availableRoleMembers, addRoleMember]
+  );
 
   const teamMap = useMemo(() => {
     const m: Record<string, any> = {};
@@ -554,184 +578,237 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
 
         <div className="flex-1 min-w-0 flex flex-col gap-5 pb-20">
           {activeSection === "overview" && (
-            <SectionCard id="overview" title="Overview" subtitle="Event details as seen by attendees">
-              <div className="flex gap-4 mb-8 h-[240px]">
-                {event.poster_image && (
-                  <div className="h-full aspect-[9/16] rounded-[14px] overflow-hidden bg-[#F5F5F7] shrink-0 border border-[#E5E5EA] shadow-sm">
-                    <img src={event.poster_image} alt={`${event.title} Poster`} className="w-full h-full object-cover" />
-                  </div>
-                )}
-                {event.image && (
-                  <div className="h-full flex-1 rounded-[14px] overflow-hidden bg-[#F5F5F7] border border-[#E5E5EA] shadow-sm relative">
-                    <img src={event.image} alt={`${event.title} Banner`} className="w-full h-full object-cover" />
-                    <div className="absolute inset-0 ring-1 ring-inset ring-black/5 rounded-[14px]"></div>
-                  </div>
-                )}
-              </div>
+            <SectionCard id="overview" title="Overview">
+              {(event.poster_image || event.image) && (
+                <div className="flex gap-4 mb-8 h-[220px]">
+                  {event.poster_image && (
+                    <div className="h-full aspect-[9/16] rounded-2xl overflow-hidden bg-[#F7F7F8] shrink-0">
+                      <img src={event.poster_image} alt={`${event.title} Poster`} className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                  {event.image && (
+                    <div className="h-full flex-1 rounded-2xl overflow-hidden bg-[#F7F7F8] relative">
+                      <img src={event.image} alt={`${event.title} Banner`} className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-col gap-8">
+                {/* Basic Info */}
                 <div>
                   <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Basic Info</h3>
-                  <div className="flex flex-col gap-5">
-                    <div>
-                      <p className="text-[12px] font-semibold text-[#6E6E73] mb-1">Title</p>
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-1">
+                      <p className="text-[12px] font-semibold text-[#6E6E73]">Title</p>
                       <p className="text-[15px] font-medium text-[#111111]">{event.title}</p>
                     </div>
-                    <div>
-                      <p className="text-[12px] font-semibold text-[#6E6E73] mb-1">Description</p>
-                      <p className="text-[14px] text-[#111111] whitespace-pre-line leading-relaxed">{event.description || "Null"}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Logistics</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Event Type</p>
-                      <p className="text-[13px] font-medium text-[#111111] capitalize">{event.location_type || "Null"}</p>
-                    </div>
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Start Date & Time</p>
-                      <p className="text-[13px] font-medium text-[#111111]">
-                        {event.date ? `${formatDate(event.date)} ${event.time ? `at ${event.time}` : ""}` : "Null"}
+                    <div className="flex flex-col gap-1">
+                      <p className="text-[12px] font-semibold text-[#6E6E73]">Description</p>
+                      <p className="text-[14px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
+                        {event.description || <span className="text-[#9E9EA7] italic">No description added yet.</span>}
                       </p>
                     </div>
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">End Date & Time</p>
-                      <p className="text-[13px] font-medium text-[#111111]">
-                        {event.end_date ? `${formatDate(event.end_date)} ${event.end_time ? `at ${event.end_time}` : ""}` : "Null"}
-                      </p>
-                    </div>
-                  </div>
-                  {(event.location_type === "physical" || event.location_type === "hybrid") && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
-                      <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                        <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Venue Name</p>
-                        <p className="text-[13px] font-medium text-[#111111] truncate">{event.venue || "Null"}</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                        <p className="text-[11.5px] font-semibold text-[#6E6E73]">Category</p>
+                        <p className="text-[13.5px] font-medium text-[#111111]">
+                          {event.category || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                        </p>
                       </div>
-                      <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                        <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">City</p>
-                        <p className="text-[13px] font-medium text-[#111111] truncate">{event.city || "Null"}</p>
-                      </div>
-                      <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                        <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Location Link</p>
-                        <p className="text-[13px] font-medium text-[#111111] truncate">{event.location_link || event.location || "Null"}</p>
-                      </div>
-                    </div>
-                  )}
-                  {(event.location_type === "online" || event.location_type === "hybrid") && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                        <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Platform</p>
-                        <p className="text-[13px] font-medium text-[#111111] truncate">{event.platform || "Null"}</p>
-                      </div>
-                      <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                        <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Meeting Link</p>
-                        <p className="text-[13px] font-medium text-[#111111] truncate">
-                          {event.meeting_link ? (
-                            <a href={event.meeting_link} target="_blank" rel="noreferrer" className="text-blue-500 hover:underline">{event.meeting_link}</a>
-                          ) : "Null"}
+                      <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                        <p className="text-[11.5px] font-semibold text-[#6E6E73]">Visibility</p>
+                        <p className="text-[13.5px] font-medium text-[#111111] capitalize">
+                          {event.visibility || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
                         </p>
                       </div>
                     </div>
-                  )}
-                </div>
-
-                <div>
-                  <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Ticketing & Capacity</h3>
-                  <div className="flex flex-col gap-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                        <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Event Type</p>
-                        <p className="text-[13px] font-medium text-[#111111] capitalize">{event.price || "Null"}</p>
-                      </div>
-                      <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                        <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Total Capacity</p>
-                        <p className="text-[13px] font-medium text-[#111111]">
-                          {event.seats ? `${event.seats} seats` : (event.seats === null ? "Unlimited" : "Null")}
-                        </p>
-                      </div>
-                    </div>
-
-                    {event.price === "paid" && (
-                      <div className="mt-1">
-                        <p className="text-[12px] font-semibold text-[#111111] mb-2">Ticket Tiers</p>
-                        {Array.isArray(event.ticket_types) && event.ticket_types.length > 0 ? (
-                          <div className="flex flex-col gap-2">
-                            {event.ticket_types.map((t: any, i: number) => (
-                              <div key={i} className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-dashed border-[#E5E5EA] flex items-center justify-between">
-                                <div>
-                                  <p className="text-[13px] font-bold text-[#111111]">{t.name || "Null"}</p>
-                                  <p className="text-[12px] text-[#6E6E73] mt-0.5">Capacity: {t.unlimited ? "Unlimited" : (t.quantity ? `${t.quantity} seats` : "Null")}</p>
-                                </div>
-                                <div className="flex items-center gap-4">
-                                  {t.qr_code_url && (
-                                    <div className="shrink-0 flex items-center">
-                                      <a href={t.qr_code_url} target="_blank" rel="noreferrer" className="block relative group">
-                                        <img src={t.qr_code_url} alt="Payment QR" className="w-10 h-10 rounded-[8px] object-cover border border-[#E5E5EA] shadow-sm group-hover:border-[#cfe467] transition-colors" />
-                                      </a>
-                                    </div>
-                                  )}
-                                  <div className="text-right">
-                                    <p className="text-[14px] font-bold text-[#111111]">₹{t.price || "0"}</p>
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-dashed border-[#E5E5EA] flex items-center justify-between">
-                            <div>
-                              <p className="text-[13px] font-bold text-[#111111]">General Admission</p>
-                            </div>
-                            <div className="text-right">
-                              <p className="text-[14px] font-bold text-[#111111]">₹{event.price_amount || "0"}</p>
-                            </div>
-                          </div>
-                        )}
+                    {Array.isArray(event.tags) && event.tags.length > 0 && (
+                      <div className="flex flex-col gap-1.5 pt-1">
+                        <p className="text-[12px] font-semibold text-[#6E6E73]">Tags</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {event.tags.map((tag: string) => (
+                            <span key={tag} className="text-[12px] font-medium px-2.5 py-1 rounded-lg bg-[#FAFAFB] border border-[#EFEFF2] text-[#111111]">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
+                </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Registration Deadline</p>
-                      <p className="text-[13px] font-medium text-[#111111]">
-                        {event.registration_deadline ? `${formatDate(event.registration_deadline)} ${event.registration_end_time ? `at ${event.registration_end_time.substring(0, 5)}` : ""}` : "Null"}
+                {/* Date, Time & Location */}
+                <div>
+                  <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Logistics</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Event Type</p>
+                      <p className="text-[13.5px] font-medium text-[#111111] capitalize">
+                        {event.location_type || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
                       </p>
                     </div>
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Approval Required</p>
-                      <p className="text-[13px] font-medium text-[#111111]">{event.approval_required ? "Yes" : "No"}</p>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Start Date &amp; Time</p>
+                      <p className="text-[13.5px] font-medium text-[#111111]">
+                        {event.date
+                          ? `${formatDate(event.date)}${event.time ? ` at ${event.time}` : ""}`
+                          : <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                      </p>
                     </div>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">End Date &amp; Time</p>
+                      <p className="text-[13.5px] font-medium text-[#111111]">
+                        {event.end_date
+                          ? `${formatDate(event.end_date)}${event.end_time ? ` at ${event.end_time}` : ""}`
+                          : <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                      </p>
+                    </div>
+
+                    {(event.location_type === "physical" || event.location_type === "hybrid") && (
+                      <>
+                        <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                          <p className="text-[11.5px] font-semibold text-[#6E6E73]">Venue Name</p>
+                          <p className="text-[13.5px] font-medium text-[#111111] truncate">
+                            {event.venue || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                          <p className="text-[11.5px] font-semibold text-[#6E6E73]">City</p>
+                          <p className="text-[13.5px] font-medium text-[#111111] truncate">
+                            {event.city || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                          <p className="text-[11.5px] font-semibold text-[#6E6E73]">Location Link</p>
+                          {event.location_link || event.location ? (
+                            <p className="text-[13.5px] font-medium text-[#111111] truncate">
+                              {event.location_link || event.location}
+                            </p>
+                          ) : (
+                            <p className="text-[13px] text-[#9E9EA7] italic">Not set</p>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {(event.location_type === "online" || event.location_type === "hybrid") && (
+                      <>
+                        <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                          <p className="text-[11.5px] font-semibold text-[#6E6E73]">Platform</p>
+                          <p className="text-[13.5px] font-medium text-[#111111] truncate">
+                            {event.platform || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1 sm:col-span-2">
+                          <p className="text-[11.5px] font-semibold text-[#6E6E73]">Meeting Link</p>
+                          {event.meeting_link ? (
+                            <a href={event.meeting_link} target="_blank" rel="noreferrer" className="text-[13.5px] font-medium text-[#111111] underline decoration-[#D1D1D6] underline-offset-4 hover:decoration-[#111111] truncate w-fit max-w-full">
+                              {event.meeting_link}
+                            </a>
+                          ) : (
+                            <p className="text-[13px] text-[#9E9EA7] italic">Not set</p>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
 
+                {/* Ticketing & Capacity */}
+                <div>
+                  <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Ticketing &amp; Capacity</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Pricing</p>
+                      <p className="text-[13.5px] font-medium text-[#111111] capitalize">
+                        {event.price || <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Total Capacity</p>
+                      <p className="text-[13.5px] font-medium text-[#111111]">
+                        {event.seats ? `${event.seats} seats` : (event.seats === null ? "Unlimited" : <span className="text-[#9E9EA7] italic font-normal">Not set</span>)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Registration Deadline</p>
+                      <p className="text-[13.5px] font-medium text-[#111111]">
+                        {event.registration_deadline
+                          ? `${formatDate(event.registration_deadline)}${event.registration_end_time ? ` at ${event.registration_end_time.substring(0, 5)}` : ""}`
+                          : <span className="text-[#9E9EA7] italic font-normal">Not set</span>}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Approval Required</p>
+                      <p className="text-[13.5px] font-medium text-[#111111]">{event.approval_required ? "Yes" : "No"}</p>
+                    </div>
+                  </div>
+
+                  {event.price === "paid" && (
+                    <div className="mt-4">
+                      <p className="text-[12px] font-semibold text-[#6E6E73] mb-2">Ticket Tiers</p>
+                      {Array.isArray(event.ticket_types) && event.ticket_types.length > 0 ? (
+                        <div className="flex flex-col gap-2">
+                          {event.ticket_types.map((t: any, i: number) => (
+                            <div key={i} className="bg-white px-4 py-3 rounded-xl border border-[#E5E5EA] flex items-center justify-between gap-4">
+                              <div>
+                                <p className="text-[14px] font-semibold text-[#111111]">{t.name || "Ticket"}</p>
+                                <p className="text-[12px] text-[#6E6E73] mt-0.5">
+                                  {t.unlimited ? "Unlimited spots" : (t.quantity ? `${t.quantity} spots` : "Not set")}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-4">
+                                {t.qr_code_url && (
+                                  <a href={t.qr_code_url} target="_blank" rel="noreferrer" className="shrink-0">
+                                    <img src={t.qr_code_url} alt="Payment QR" className="w-10 h-10 rounded-[8px] object-cover border border-[#E5E5EA]" />
+                                  </a>
+                                )}
+                                <p className="text-[14px] font-bold text-[#111111]">₹{t.price || "0"}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[13px] text-[#9E9EA7] italic">No ticket tiers added.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Policies */}
                 <div>
                   <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Policies</h3>
                   <div className="flex flex-col gap-3">
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Cancellation Policy</p>
-                      <p className="text-[13px] font-medium text-[#111111] whitespace-pre-line">{event.cancellation_policy || "Null"}</p>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Cancellation Policy</p>
+                      <p className="text-[13.5px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
+                        {event.cancellation_policy || <span className="text-[#9E9EA7] italic">Not set</span>}
+                      </p>
                     </div>
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Refund Policy</p>
-                      <p className="text-[13px] font-medium text-[#111111] whitespace-pre-line">{event.refund_policy || "Null"}</p>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Refund Policy</p>
+                      <p className="text-[13.5px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
+                        {event.refund_policy || <span className="text-[#9E9EA7] italic">Not set</span>}
+                      </p>
                     </div>
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Photography Policy</p>
-                      <p className="text-[13px] font-medium text-[#111111] whitespace-pre-line">{event.photography_policy || "Null"}</p>
+                    <div className="rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-4 py-3 flex flex-col gap-1">
+                      <p className="text-[11.5px] font-semibold text-[#6E6E73]">Photography Policy</p>
+                      <p className="text-[13.5px] text-[#3A3A3C] whitespace-pre-line leading-relaxed">
+                        {event.photography_policy || <span className="text-[#9E9EA7] italic">Not set</span>}
+                      </p>
                     </div>
                   </div>
                 </div>
 
+                {/* Hosts & Speakers */}
                 {(event.hosts?.length > 0 || event.speakers?.length > 0) && (
                   <div>
-                    <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Hosts & Speakers</h3>
-                    <div className="flex flex-col gap-4 mb-4">
+                    <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Hosts &amp; Speakers</h3>
+                    <div className="flex flex-col gap-5">
                       {event.hosts?.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-2">Hosts</p>
+                          <p className="text-[12px] font-semibold text-[#6E6E73] mb-2.5">Hosts</p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {event.hosts.map((hostItem: any, idx: number) => {
                               const hostId = typeof hostItem === "string" ? hostItem : (hostItem?.id || hostItem?.userId);
@@ -739,15 +816,15 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                               const displayName = m?.name || m?.full_name || "Unknown";
                               const avatarUrl = m?.avatar_url || m?.avatarUrl;
                               return (
-                                <div key={hostId || idx} className="flex items-center gap-3 bg-[#F5F5F7] p-3 rounded-[12px] border border-[#E5E5EA]">
+                                <div key={hostId || idx} className="flex items-center gap-3 rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-3.5 py-2.5">
                                   {avatarUrl ? (
                                     <img src={avatarUrl} alt={displayName} className="w-8 h-8 rounded-full object-cover" />
                                   ) : (
-                                    <div className="w-8 h-8 rounded-full bg-[#E5E5EA] flex items-center justify-center text-[10px] font-bold text-[#6E6E73]">
+                                    <div className="w-8 h-8 rounded-full bg-[#F0F0F3] flex items-center justify-center text-[10px] font-bold text-[#6E6E73]">
                                       {displayName.substring(0, 2).toUpperCase()}
                                     </div>
                                   )}
-                                  <span className="text-[13px] font-medium text-[#111111]">{displayName}</span>
+                                  <span className="text-[13.5px] font-medium text-[#111111]">{displayName}</span>
                                 </div>
                               );
                             })}
@@ -757,51 +834,26 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
 
                       {event.speakers?.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-2">Speakers</p>
+                          <p className="text-[12px] font-semibold text-[#6E6E73] mb-2.5">Speakers</p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {event.speakers.map((s: any) => (
-                              <div key={s.id} className="flex items-center gap-3 bg-[#F5F5F7] p-3 rounded-[12px] border border-[#E5E5EA]">
+                              <div key={s.id} className="flex items-center gap-3 rounded-xl border border-[#EFEFF2] bg-[#FAFAFB] px-3.5 py-2.5">
                                 {s.imageUrl ? (
-                                  <img src={s.imageUrl} alt={s.name} className="w-10 h-10 rounded-full object-cover" />
+                                  <img src={s.imageUrl} alt={s.name} className="w-9 h-9 rounded-full object-cover" />
                                 ) : (
-                                  <div className="w-10 h-10 rounded-full bg-[#E5E5EA] flex items-center justify-center text-[12px] font-bold text-[#6E6E73]">
+                                  <div className="w-9 h-9 rounded-full bg-[#F0F0F3] flex items-center justify-center text-[12px] font-bold text-[#6E6E73]">
                                     {(s.name || "?").substring(0, 2).toUpperCase()}
                                   </div>
                                 )}
                                 <div>
-                                  <p className="text-[13px] font-medium text-[#111111]">{s.name}</p>
-                                  {s.subtext && <p className="text-[11px] text-[#6E6E73]">{s.subtext}</p>}
+                                  <p className="text-[13.5px] font-medium text-[#111111]">{s.name}</p>
+                                  {s.subtext && <p className="text-[12px] text-[#6E6E73]">{s.subtext}</p>}
                                 </div>
                               </div>
                             ))}
                           </div>
                         </div>
                       )}
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Settings</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Visibility</p>
-                      <p className="text-[13px] font-medium text-[#111111] capitalize">{event.visibility || "Null"}</p>
-                    </div>
-                    <div className="bg-[#F5F5F7] p-3.5 rounded-[12px] border border-[#E5E5EA]">
-                      <p className="text-[11px] font-semibold text-[#6E6E73] uppercase tracking-wider mb-1">Category</p>
-                      <p className="text-[13px] font-medium text-[#111111]">{event.category || "Null"}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {Array.isArray(event.tags) && event.tags.length > 0 && (
-                  <div>
-                    <h3 className="text-[13px] font-bold text-[#111111] border-b border-[#E5E5EA] pb-2 mb-4">Tags</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {event.tags.map((tag: string) => (
-                        <span key={tag} className="text-[12px] font-medium px-3 py-1.5 rounded-lg bg-[#F5F5F7] border border-[#E5E5EA] text-[#111111]">{tag}</span>
-                      ))}
                     </div>
                   </div>
                 )}
@@ -873,7 +925,20 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                                     <MoreHorizontal size={16} />
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="w-48 rounded-xl border-[#E5E5EA] shadow-lg p-1.5 z-[100] bg-white">
-                                    <DropdownMenuItem onClick={() => setRegToDelete(r)} className="group text-red-500 hover:text-[#111111] focus:text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] text-[13px] font-medium cursor-pointer flex items-center gap-2 py-2.5 px-3 rounded-lg outline-none transition-colors">
+                                    <DropdownMenuItem
+                                      disabled={Boolean(r.attended || isCancelled)}
+                                      onClick={() => {
+                                        if (!r.attended && !isCancelled) setRegToDelete(r);
+                                      }}
+                                      title={
+                                        r.attended
+                                          ? "Cannot cancel a registration after attendance is marked"
+                                          : isCancelled
+                                            ? "Registration is already cancelled"
+                                            : undefined
+                                      }
+                                      className="group text-red-500 hover:text-[#111111] focus:text-[#111111] hover:bg-[#F5F5F7] focus:bg-[#F5F5F7] text-[13px] font-medium cursor-pointer flex items-center gap-2 py-2.5 px-3 rounded-lg outline-none transition-colors data-[disabled]:opacity-40 data-[disabled]:cursor-not-allowed data-[disabled]:pointer-events-auto"
+                                    >
                                       <Trash2 size={15} className="text-red-500 group-hover:text-[#111111] group-focus:text-[#111111] transition-colors" /> Cancel Registration
                                     </DropdownMenuItem>
                                   </DropdownMenuContent>
@@ -935,16 +1000,7 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
 
           {activeSection === "roles" && canManageRoles && (
             <SectionCard id="roles" title="Event Roles"
-              action={<button onClick={openAddRoleModal} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}><UserPlus size={13} />Add Member</button>}>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#6E6E73] mb-1">
-                {ROLE_OPTIONS.map((r, i) => (
-                  <span key={r.value} className="inline-flex items-center gap-1.5">
-                    {i > 0 && <span className="text-[#D1D1D6] mr-1">|</span>}
-                    <span className="font-semibold text-[#111111]">{r.label}</span>
-                    <span>{r.desc}</span>
-                  </span>
-                ))}
-              </div>
+              action={<button onClick={openAddRoleModal} className="inline-flex items-center px-3 py-1.5 rounded-[8px] text-[13px] font-semibold text-[#111111] transition-all hover:opacity-90" style={{ background: "linear-gradient(135deg, #cfe467 0%, #c0d955 100%)" }}>Add Member</button>}>
               <div className="overflow-x-auto rounded-[12px] border border-[#E5E5EA]">
                 <table className="w-full">
                   <thead><tr className="border-b border-[#E5E5EA]">{["MEMBER", "ROLE", ""].map(col => (<th key={col} className={`px-5 py-3 text-[11px] font-medium text-[#9E9EA7] tracking-[0.05em] uppercase whitespace-nowrap ${col === "MEMBER" ? "text-left" : "text-center"}`}>{col}</th>))}</tr></thead>
@@ -1030,7 +1086,18 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
         </DialogContent>
       </Dialog>
 
-      <Dialog open={addRoleOpen} onOpenChange={(open) => { setAddRoleOpen(open); if (!open) setEditingRole(null); }}>
+      <Dialog
+        open={addRoleOpen}
+        onOpenChange={(open) => {
+          setAddRoleOpen(open);
+          if (!open) {
+            setEditingRole(null);
+            setMemberDropdownOpen(false);
+            setMemberSearch("");
+            setRoleDropdownOpen(false);
+          }
+        }}
+      >
         <DialogContent className="max-w-sm rounded-[20px] p-6">
           <DialogHeader><DialogTitle className="text-[16px] font-bold text-[#111111]">{editingRole ? "Edit Role" : "Assign Role"}</DialogTitle></DialogHeader>
           <div className="flex flex-col gap-4 mt-2">
@@ -1044,24 +1111,189 @@ export function EventManagePage({ event: initialEvent, registrations: initialReg
                   )}
                 </div>
               ) : (
-                <select value={addRoleMember} onChange={e => setAddRoleMember(e.target.value)} className="w-full px-3 py-2 rounded-[10px] border border-[#E5E5EA] bg-white text-[13px] text-[#111111] outline-none focus:border-[#cfe467] transition-all">
-                  <option value="">Select a member...</option>
-                  {dedupedMembers
-                    .filter(m => !eventRoles.some((er: any) => er.user_id === m.userId))
-                    .map(m => (<option key={m.userId} value={m.userId}>{m.full_name || m.email}</option>))}
-                </select>
+                <Popover open={memberDropdownOpen} onOpenChange={setMemberDropdownOpen}>
+                  <PopoverTrigger
+                    type="button"
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] border bg-white text-left outline-none transition-all cursor-pointer ${
+                      memberDropdownOpen
+                        ? "border-[#cfe467] ring-2 ring-[#cfe467]/20"
+                        : "border-[#E5E5EA] hover:border-[#C7C7CC]"
+                    }`}
+                  >
+                    {selectedRoleMember ? (
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0">
+                          <AvatarImage src={selectedRoleMember.avatar_url || undefined} alt={selectedRoleMember.full_name} />
+                          <AvatarFallback className="bg-[#F5F5F7] text-[#111111] text-[10px] font-semibold">
+                            {getInitials(selectedRoleMember.full_name)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-[#111111] truncate leading-tight">
+                            {selectedRoleMember.full_name}
+                          </p>
+                          {selectedRoleMember.email && (
+                            <p className="text-[11px] text-[#6E6E73] truncate leading-tight mt-0.5">
+                              {selectedRoleMember.email}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-[13px] text-[#9E9EA7]">Select a member...</span>
+                    )}
+                    <ChevronDown
+                      size={15}
+                      className={`text-[#6E6E73] shrink-0 transition-transform duration-150 ${
+                        memberDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="w-(--anchor-width) p-0 rounded-[12px] border border-[#E5E5EA] bg-white shadow-xl overflow-hidden z-[100]"
+                  >
+                    <div className="flex items-center gap-2 px-3 py-2 border-b border-[#E5E5EA]">
+                      <Search size={14} className="text-[#9E9EA7] shrink-0" />
+                      <input
+                        type="text"
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                        placeholder="Search by name or email..."
+                        autoFocus
+                        className="w-full text-[13px] text-[#111111] placeholder:text-[#9E9EA7] bg-transparent outline-none"
+                      />
+                      {memberSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setMemberSearch("")}
+                          className="text-[#9E9EA7] hover:text-[#111111] transition-colors shrink-0"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-56 overflow-y-auto p-1.5 flex flex-col gap-0.5">
+                      {availableRoleMembers.length === 0 ? (
+                        <p className="px-3 py-4 text-center text-[12px] text-[#6E6E73]">
+                          All organisation members already have a role.
+                        </p>
+                      ) : filteredRoleMembers.length === 0 ? (
+                        <p className="px-3 py-4 text-center text-[12px] text-[#6E6E73]">
+                          No members found matching &ldquo;{memberSearch}&rdquo;
+                        </p>
+                      ) : (
+                        filteredRoleMembers.map((m) => {
+                          const isSelected = addRoleMember === m.userId;
+                          return (
+                            <button
+                              key={m.userId}
+                              type="button"
+                              onClick={() => {
+                                setAddRoleMember(m.userId);
+                                setMemberDropdownOpen(false);
+                                setMemberSearch("");
+                              }}
+                              className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[8px] text-left transition-colors ${
+                                isSelected
+                                  ? "bg-[#cfe467]/15"
+                                  : "hover:bg-[#F5F5F7]"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Avatar className="h-7 w-7 border border-[#E5E5EA] shrink-0">
+                                  <AvatarImage src={m.avatar_url || undefined} alt={m.full_name} />
+                                  <AvatarFallback className="bg-[#F5F5F7] text-[#111111] text-[10px] font-semibold">
+                                    {getInitials(m.full_name)}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-medium text-[#111111] truncate leading-tight">
+                                    {m.full_name}
+                                  </p>
+                                  {m.email && (
+                                    <p className="text-[11px] text-[#6E6E73] truncate leading-tight mt-0.5">
+                                      {m.email}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {m.role && (
+                                  <span className="text-[10px] font-medium text-[#6E6E73] bg-[#F5F5F7] px-1.5 py-0.5 rounded capitalize">
+                                    {m.role}
+                                  </span>
+                                )}
+                                {isSelected && <Check size={14} className="text-[#111111]" />}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
               )}
             </div>
             <div>
               <label className="text-[12px] font-semibold text-[#111111] mb-2 block">Role</label>
-              <div className="flex flex-col gap-2">
-                {ROLE_OPTIONS.map(r => (
-                  <button key={r.value} onClick={() => setAddRoleValue(r.value)} className={`flex items-center justify-between px-3 py-2.5 rounded-[10px] border text-left transition-all ${addRoleValue === r.value ? "border-[#cfe467] bg-[#cfe467]/10" : "border-[#E5E5EA] hover:bg-[#F5F5F7]"}`}>
-                    <div><p className="text-[13px] font-semibold text-[#111111]">{r.label}</p><p className="text-[11px] text-[#6E6E73]">{r.desc}</p></div>
-                    {addRoleValue === r.value && <Check size={14} className="text-[#111111] shrink-0" />}
-                  </button>
-                ))}
-              </div>
+              <Popover open={roleDropdownOpen} onOpenChange={setRoleDropdownOpen}>
+                <PopoverTrigger
+                  type="button"
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-[10px] border bg-white text-left outline-none transition-all cursor-pointer ${
+                    roleDropdownOpen
+                      ? "border-[#cfe467] ring-2 ring-[#cfe467]/20"
+                      : "border-[#E5E5EA] hover:border-[#C7C7CC]"
+                  }`}
+                >
+                  <span className="text-[13px] font-medium text-[#111111]">
+                    {ROLE_OPTIONS.find((r) => r.value === addRoleValue)?.label || "Select a role..."}
+                  </span>
+                  <ChevronDown
+                    size={15}
+                    className={`text-[#6E6E73] shrink-0 transition-transform duration-150 ${
+                      roleDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className="w-(--anchor-width) p-1.5 rounded-[12px] border border-[#E5E5EA] bg-white shadow-xl overflow-visible z-[100]"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    {ROLE_OPTIONS.map((r) => {
+                      const isSelected = addRoleValue === r.value;
+                      return (
+                        <button
+                          key={r.value}
+                          type="button"
+                          onClick={() => {
+                            setAddRoleValue(r.value);
+                            setRoleDropdownOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left transition-colors ${
+                            isSelected ? "bg-[#cfe467]/15" : "hover:bg-[#F5F5F7]"
+                          }`}
+                        >
+                          <span className="text-[13px] font-medium text-[#111111]">{r.label}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className="group/tip relative flex items-center justify-center cursor-help"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Info size={13} className="text-[#9E9EA7] hover:text-[#111111] transition-colors" strokeWidth={2} />
+                              <span className="absolute bottom-full right-0 mb-1.5 w-max max-w-[210px] px-2.5 py-1.5 bg-[#111111] text-white text-[11px] font-medium rounded-lg shadow-lg opacity-0 group-hover/tip:opacity-100 transition-opacity pointer-events-none z-50">
+                                {r.desc}
+                              </span>
+                            </span>
+                            {isSelected && <Check size={14} className="text-[#111111]" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
             <div className="flex gap-3 mt-1">
               <button onClick={() => { setAddRoleOpen(false); setEditingRole(null); }} className="flex-1 py-2.5 rounded-[10px] border border-[#E5E5EA] text-[13px] font-medium text-[#111111] hover:bg-[#F5F5F7] transition-all">Cancel</button>

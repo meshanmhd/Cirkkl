@@ -253,6 +253,10 @@ export class OrgService {
         };
       }
 
+      if (reg.attended) {
+        throw conflict("Cannot cancel a registration after attendance has been marked");
+      }
+
       await uow.registrationRepo.update(registrationId, { status: "cancelled" });
 
       if (reg.ticketId) {
@@ -471,6 +475,10 @@ export class OrgService {
       await this.memberRepo.deleteByOrgAndUser(caller.orgId, member.userId);
     } else {
       await this.memberRepo.delete(memberId);
+    }
+
+    if (member.userId && caller.orgId) {
+      await this.eventRepo.removeRolesForUserInOrg(caller.orgId, member.userId);
     }
 
     if (member.userId) {
@@ -796,33 +804,13 @@ export class OrgService {
     await this.assertEventAccess(eventId, caller, ["owner", "manager", "volunteer"], "events.scan_attendance");
 
     const trimmed = ticketCode.trim();
-    let reg = await this.registrationRepo.findByTicketCode(trimmed);
-    let attendeeUserId = reg ? reg.userId : null;
-
-    if (!reg || reg.eventId !== eventId) {
-      const profile = await this.profileRepo.findByCklId(trimmed)
-        || await this.profileRepo.findByCklId(trimmed.toUpperCase())
-        || await this.profileRepo.findByUserId(trimmed);
-      if (profile) {
-        attendeeUserId = profile.userId;
-        const directReg = await this.registrationRepo.findByUserAndEvent(profile.userId, eventId);
-        if (directReg) {
-          reg = directReg;
-        } else {
-          const userTickets = await this.registrationRepo.findUserTickets(profile.userId);
-          const eventTicket = userTickets.find((t) => t.eventId === eventId);
-          if (eventTicket) {
-            reg = eventTicket;
-          }
-        }
-      }
-    }
+    const reg = await this.registrationRepo.findByTicketCode(trimmed);
 
     if (!reg || reg.eventId !== eventId) {
       throw notFound("Invalid ticket code for this event");
     }
 
-    const profile = await this.profileRepo.findByUserId(attendeeUserId || reg.userId);
+    const profile = await this.profileRepo.findByUserId(reg.userId);
 
     return {
       registrationId: reg.id,
@@ -1428,6 +1416,7 @@ export class OrgService {
     if (existing) {
       await this.memberRepo.delete(existing.id);
     }
+    await this.eventRepo.removeRolesForUserInOrg(orgId, caller.userId);
 
     return { joined: false };
   }

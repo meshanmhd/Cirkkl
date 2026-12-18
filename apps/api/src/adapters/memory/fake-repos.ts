@@ -244,6 +244,17 @@ export class MemoryEventRepo implements EventRepo {
       list.filter((r) => !(r.id === roleId && r.role !== "host"))
     );
   }
+
+  async removeRolesForUserInOrg(orgId: string, userId: string): Promise<void> {
+    for (const [eventId, list] of this.roles.entries()) {
+      const event = this.events.get(eventId);
+      if (!event || event.organisationId !== orgId) continue;
+      this.roles.set(
+        eventId,
+        list.filter((r) => !(r.userId === userId && r.role !== "host"))
+      );
+    }
+  }
 }
 
 export class MemoryTicketRepo implements TicketRepo {
