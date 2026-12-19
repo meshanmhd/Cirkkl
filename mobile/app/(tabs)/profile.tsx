@@ -35,7 +35,6 @@ export default function ProfileScreen() {
       setBranch(res.profile.branch || "");
       setBio(res.profile.bio || "");
     } catch {
-      // Fallback to basic user info from /auth/me if /profile fails
       setFullName(user?.user?.name || "");
     } finally {
       setLoading(false);
@@ -68,7 +67,7 @@ export default function ProfileScreen() {
     return (
       <Screen>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.text} />
         </View>
       </Screen>
     );
@@ -78,12 +77,21 @@ export default function ProfileScreen() {
     <Screen>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.card}>
-          <Text style={styles.name}>{profile?.fullName || user?.user?.name || "Cirkkl Member"}</Text>
-          <Text style={styles.email}>{profile?.email || user?.email || ""}</Text>
-          {profile?.cklId ? <Text style={styles.cklId}>CKL ID: {profile.cklId}</Text> : null}
+          <View style={styles.accentBar} />
+          <View style={styles.cardContent}>
+            <Text style={styles.name}>
+              {profile?.fullName || user?.user?.name || "Cirkkl Member"}
+            </Text>
+            <Text style={styles.email}>{profile?.email || user?.email || ""}</Text>
+            {profile?.cklId ? (
+              <View style={styles.cklBadge}>
+                <Text style={styles.cklId}>CKL ID: {profile.cklId}</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
-        <View style={styles.form}>
+        <View style={styles.formCard}>
           <View style={styles.field}>
             <Text style={styles.label}>Full Name</Text>
             <TextInput
@@ -147,14 +155,24 @@ const styles = StyleSheet.create({
   },
   container: {
     padding: spacing.lg,
-    gap: spacing.xl,
+    gap: spacing.lg,
   },
   card: {
+    flexDirection: "row",
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
+    gap: spacing.md,
+  },
+  accentBar: {
+    width: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
+  },
+  cardContent: {
+    flex: 1,
     gap: 4,
   },
   name: {
@@ -163,12 +181,24 @@ const styles = StyleSheet.create({
   email: {
     ...typography.caption,
   },
-  cklId: {
-    ...typography.label,
-    color: colors.primary,
+  cklBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radius.full,
     marginTop: spacing.xs,
   },
-  form: {
+  cklId: {
+    ...typography.label,
+    color: colors.text,
+  },
+  formCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
     gap: spacing.md,
   },
   field: {
@@ -179,10 +209,10 @@ const styles = StyleSheet.create({
   },
   input: {
     height: 46,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     ...typography.body,
   },
@@ -192,6 +222,6 @@ const styles = StyleSheet.create({
     textAlignVertical: "top",
   },
   signOutBtn: {
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
 });

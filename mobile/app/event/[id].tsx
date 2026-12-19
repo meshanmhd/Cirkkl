@@ -87,12 +87,15 @@ export default function EventDetailScreen() {
         options={{
           title: event?.title ? event.title : "Event Details",
           headerBackTitle: "Back",
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
         }}
       />
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.text} />
         </View>
       ) : error || !event ? (
         <View style={styles.center}>
@@ -112,63 +115,98 @@ export default function EventDetailScreen() {
                 <View style={styles.categoryBadge}>
                   <Text style={styles.categoryText}>{event.category}</Text>
                 </View>
-                <Text style={styles.priceLabel}>
-                  {event.price === "free"
-                    ? "Free"
-                    : event.priceAmount != null
-                    ? `₹${event.priceAmount}`
-                    : "Paid"}
-                </Text>
+                <View
+                  style={[
+                    styles.pricePill,
+                    event.price === "paid" ? styles.paidPill : styles.freePill,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.pricePillText,
+                      event.price === "paid" ? styles.paidText : styles.freeText,
+                    ]}
+                  >
+                    {event.price === "free"
+                      ? "Free"
+                      : event.priceAmount != null
+                      ? `₹${event.priceAmount}`
+                      : "Paid"}
+                  </Text>
+                </View>
               </View>
 
-              <Text style={styles.title}>{event.title}</Text>
+              <View style={styles.titleBlock}>
+                <View style={styles.accentBar} />
+                <View style={styles.titleTextWrap}>
+                  <Text style={styles.organizer}>{event.organizer}</Text>
+                  <Text style={styles.title}>{event.title}</Text>
+                </View>
+              </View>
+
               {event.tagline ? <Text style={styles.tagline}>{event.tagline}</Text> : null}
 
               <View style={styles.infoCard}>
                 <View style={styles.infoRow}>
-                  <Ionicons name="calendar-outline" size={18} color={colors.primary} />
-                  <Text style={styles.infoText}>
-                    {event.date}
-                    {event.time ? ` · ${event.time}` : ""}
-                  </Text>
+                  <View style={styles.iconBox}>
+                    <Ionicons name="calendar-outline" size={16} color={colors.text} />
+                  </View>
+                  <View style={styles.infoTextWrap}>
+                    <Text style={styles.infoLabel}>Date & Time</Text>
+                    <Text style={styles.infoValue}>
+                      {event.date}
+                      {event.time ? ` · ${event.time}` : ""}
+                    </Text>
+                  </View>
                 </View>
+
                 <View style={styles.infoRow}>
-                  <Ionicons name="location-outline" size={18} color={colors.primary} />
-                  <Text style={styles.infoText}>
-                    {event.venue || event.location}
-                    {event.city ? `, ${event.city}` : ""}
-                  </Text>
+                  <View style={styles.iconBox}>
+                    <Ionicons name="location-outline" size={16} color={colors.text} />
+                  </View>
+                  <View style={styles.infoTextWrap}>
+                    <Text style={styles.infoLabel}>Venue</Text>
+                    <Text style={styles.infoValue}>
+                      {event.venue || event.location}
+                      {event.city ? `, ${event.city}` : ""}
+                    </Text>
+                  </View>
                 </View>
-                <View style={styles.infoRow}>
-                  <Ionicons name="business-outline" size={18} color={colors.primary} />
-                  <Text style={styles.infoText}>Hosted by {event.organizer}</Text>
-                </View>
+
                 {event.seats != null ? (
                   <View style={styles.infoRow}>
-                    <Ionicons name="people-outline" size={18} color={colors.primary} />
-                    <Text style={styles.infoText}>
-                      {event.seatsAvailable != null
-                        ? `${event.seatsAvailable} of ${event.seats} seats available`
-                        : `${event.seats} seats`}
-                    </Text>
+                    <View style={styles.iconBox}>
+                      <Ionicons name="people-outline" size={16} color={colors.text} />
+                    </View>
+                    <View style={styles.infoTextWrap}>
+                      <Text style={styles.infoLabel}>Capacity</Text>
+                      <Text style={styles.infoValue}>
+                        {event.seatsAvailable != null
+                          ? `${event.seatsAvailable} of ${event.seats} seats available`
+                          : `${event.seats} seats`}
+                      </Text>
+                    </View>
                   </View>
                 ) : null}
               </View>
 
               {event.description ? (
-                <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>About</Text>
+                <View style={styles.sectionCard}>
+                  <Text style={styles.sectionTitle}>About this event</Text>
                   <Text style={styles.description}>{event.description}</Text>
                 </View>
               ) : null}
 
               {registration ? (
                 <View style={styles.ticketCard}>
-                  <Text style={styles.ticketLabel}>YOUR REGISTRATION</Text>
-                  <Text style={styles.ticketStatus}>
-                    Status: {registration.status.toUpperCase()}
-                  </Text>
-                  <Text style={styles.ticketCode}>Ticket: {registration.ticketCode}</Text>
+                  <View style={styles.ticketAccent} />
+                  <View style={styles.ticketContent}>
+                    <Text style={styles.ticketLabel}>YOUR REGISTRATION</Text>
+                    <Text style={styles.ticketStatus}>
+                      Status: {registration.status.toUpperCase()}
+                    </Text>
+                    <Text style={styles.ticketCode}>Ticket Code: {registration.ticketCode}</Text>
+                  </View>
                 </View>
               ) : null}
             </View>
@@ -214,7 +252,7 @@ const styles = StyleSheet.create({
   },
   body: {
     padding: spacing.lg,
-    gap: spacing.md,
+    gap: spacing.lg,
   },
   badgeRow: {
     flexDirection: "row",
@@ -222,21 +260,68 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   categoryBadge: {
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     paddingHorizontal: spacing.md,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: radius.full,
   },
   categoryText: {
     ...typography.label,
-    color: colors.primary,
+    color: colors.text,
   },
-  priceLabel: {
-    ...typography.bodyBold,
-    color: colors.primary,
+  pricePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  freePill: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+  },
+  paidPill: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  pricePillText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  freeText: {
+    color: colors.text,
+  },
+  paidText: {
+    color: colors.white,
+  },
+  titleBlock: {
+    position: "relative",
+    paddingLeft: 14,
+  },
+  accentBar: {
+    position: "absolute",
+    left: 0,
+    top: 3,
+    bottom: 3,
+    width: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
+  },
+  titleTextWrap: {
+    gap: 3,
+  },
+  organizer: {
+    fontSize: 11,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    color: colors.textSecondary,
   },
   title: {
     ...typography.h1,
+    fontSize: 26,
+    lineHeight: 32,
   },
   tagline: {
     ...typography.body,
@@ -244,7 +329,7 @@ const styles = StyleSheet.create({
   },
   infoCard: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
@@ -255,13 +340,36 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
   },
-  infoText: {
-    ...typography.body,
+  iconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  infoTextWrap: {
     flex: 1,
   },
-  section: {
-    gap: spacing.xs,
-    marginTop: spacing.xs,
+  infoLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: colors.textSecondary,
+  },
+  infoValue: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: colors.text,
+  },
+  sectionCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    gap: spacing.sm,
   },
   sectionTitle: {
     ...typography.h3,
@@ -271,20 +379,34 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   ticketCard: {
-    backgroundColor: colors.successLight,
-    borderRadius: radius.lg,
+    flexDirection: "row",
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
     padding: spacing.lg,
+    gap: spacing.md,
+  },
+  ticketAccent: {
+    width: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
+  },
+  ticketContent: {
+    flex: 1,
     gap: 4,
   },
   ticketLabel: {
     ...typography.label,
-    color: colors.success,
+    color: colors.textSecondary,
+    letterSpacing: 0.6,
   },
   ticketStatus: {
     ...typography.bodyBold,
   },
   ticketCode: {
     ...typography.caption,
+    color: colors.text,
   },
   footer: {
     padding: spacing.lg,

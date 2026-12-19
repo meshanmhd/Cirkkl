@@ -57,56 +57,66 @@ export default function SignupScreen() {
       >
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
-            <Text style={styles.brand}>Cirkkl</Text>
+            <View style={styles.brandBadge}>
+              <View style={styles.brandDot} />
+              <Text style={styles.brand}>CIRKKL</Text>
+            </View>
             <Text style={styles.title}>Create account</Text>
             <Text style={styles.subtitle}>Join your campus community on Cirkkl.</Text>
           </View>
 
-          {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
+          <View style={styles.card}>
+            {error ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
 
-          <View style={styles.form}>
-            <View style={styles.field}>
-              <Text style={styles.label}>Full Name</Text>
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                placeholder="Alex Johnson"
-                placeholderTextColor={colors.textMuted}
-                style={styles.input}
+            <View style={styles.form}>
+              <View style={styles.field}>
+                <Text style={styles.label}>Full Name</Text>
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Alex Johnson"
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.input}
+                />
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Email</Text>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="you@college.edu"
+                  placeholderTextColor={colors.textMuted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={styles.input}
+                />
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Password</Text>
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Minimum 6 characters"
+                  placeholderTextColor={colors.textMuted}
+                  secureTextEntry
+                  style={styles.input}
+                />
+              </View>
+
+              <Button
+                title="Create Account"
+                onPress={handleSignup}
+                loading={loading}
+                style={styles.btn}
               />
             </View>
-
-            <View style={styles.field}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder="you@college.edu"
-                placeholderTextColor={colors.textMuted}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.input}
-              />
-            </View>
-
-            <View style={styles.field}>
-              <Text style={styles.label}>Password</Text>
-              <TextInput
-                value={password}
-                onChangeText={setPassword}
-                placeholder="Minimum 6 characters"
-                placeholderTextColor={colors.textMuted}
-                secureTextEntry
-                style={styles.input}
-              />
-            </View>
-
-            <Button title="Create Account" onPress={handleSignup} loading={loading} style={styles.btn} />
           </View>
 
           <View style={styles.footer}>
@@ -134,12 +144,29 @@ const styles = StyleSheet.create({
   header: {
     gap: spacing.xs,
   },
+  brandBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    marginBottom: spacing.xs,
+  },
+  brandDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
+  },
   brand: {
     ...typography.label,
-    color: colors.primary,
-    fontSize: 14,
+    color: colors.text,
     letterSpacing: 1,
-    textTransform: "uppercase",
   },
   title: {
     ...typography.h1,
@@ -148,10 +175,18 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textSecondary,
   },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
   errorBox: {
     backgroundColor: colors.dangerLight,
     padding: spacing.md,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
   },
   errorText: {
     ...typography.caption,
@@ -167,11 +202,11 @@ const styles = StyleSheet.create({
     ...typography.label,
   },
   input: {
-    height: 48,
-    backgroundColor: colors.surface,
+    height: 46,
+    backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     ...typography.body,
   },
@@ -188,7 +223,8 @@ const styles = StyleSheet.create({
   },
   link: {
     ...typography.caption,
-    color: colors.primary,
-    fontWeight: "600",
+    color: colors.text,
+    fontWeight: "700",
+    textDecorationLine: "underline",
   },
 });

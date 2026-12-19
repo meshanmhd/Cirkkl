@@ -10,77 +10,100 @@ interface EventCardProps {
 }
 
 export function EventCard({ event, onPress }: EventCardProps) {
-  const priceLabel =
-    event.price === "free"
-      ? "Free"
-      : event.priceAmount != null
+  const isPaid = event.price === "paid";
+  const priceLabel = isPaid
+    ? event.priceAmount != null
       ? `₹${event.priceAmount}`
-      : "Paid";
+      : "Paid"
+    : "Free";
 
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
-      {event.image ? (
-        <Image source={{ uri: event.image }} style={styles.image} resizeMode="cover" />
-      ) : (
-        <View style={[styles.image, styles.imagePlaceholder]}>
-          <Ionicons name="calendar-outline" size={32} color={colors.textMuted} />
-        </View>
-      )}
-
-      <View style={styles.content}>
-        <View style={styles.badgeRow}>
-          <View style={styles.categoryBadge}>
-            <Text style={styles.categoryText}>{event.category}</Text>
+      {/* 16:9 Image & Free/Paid Badge */}
+      <View style={styles.imageWrapper}>
+        {event.image ? (
+          <Image source={{ uri: event.image }} style={styles.image} resizeMode="cover" />
+        ) : (
+          <View style={[styles.image, styles.imagePlaceholder]}>
+            <Ionicons name="calendar-outline" size={32} color={colors.textMuted} />
           </View>
-          <View
-            style={[
-              styles.priceBadge,
-              event.price === "free" ? styles.freeBadge : styles.paidBadge,
-            ]}
-          >
-            <Text
-              style={[
-                styles.priceText,
-                event.price === "free" ? styles.freeText : styles.paidText,
-              ]}
-            >
-              {priceLabel}
-            </Text>
-          </View>
-        </View>
+        )}
 
-        <Text style={styles.title} numberOfLines={2}>
-          {event.title}
-        </Text>
-
-        {event.tagline ? (
-          <Text style={styles.tagline} numberOfLines={1}>
-            {event.tagline}
+        <View
+          style={[
+            styles.priceBadge,
+            isPaid ? styles.paidBadge : styles.freeBadge,
+          ]}
+        >
+          <Text style={[styles.priceText, isPaid ? styles.paidText : styles.freeText]}>
+            {priceLabel}
           </Text>
-        ) : null}
+        </View>
+      </View>
 
+      {/* Details */}
+      <View style={styles.content}>
+        {/* Title with signature #cfe467 left accent bar */}
+        <View style={styles.titleBlock}>
+          <View style={styles.accentBar} />
+          <View style={styles.titleTextWrap}>
+            <View style={styles.orgRow}>
+              {event.visibility === "private" ? (
+                <Ionicons name="lock-closed" size={11} color={colors.textSecondary} />
+              ) : null}
+              {event.organizer ? (
+                <Text style={styles.organizer} numberOfLines={1}>
+                  {event.organizer}
+                </Text>
+              ) : null}
+            </View>
+            <Text style={styles.title} numberOfLines={1}>
+              {event.title}
+            </Text>
+          </View>
+        </View>
+
+        {/* Icon-box metadata rows matching web EventCard */}
         <View style={styles.metaList}>
-          <View style={styles.metaItem}>
-            <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
-            <Text style={styles.metaText} numberOfLines={1}>
-              {event.date}
-              {event.time ? ` · ${event.time}` : ""}
-            </Text>
+          {event.time ? (
+            <View style={styles.metaRow}>
+              <View style={styles.iconBox}>
+                <Ionicons name="time-outline" size={16} color={colors.text} />
+              </View>
+              <View style={styles.metaTextWrap}>
+                <Text style={styles.metaLabel}>Time</Text>
+                <Text style={styles.metaValue} numberOfLines={1}>
+                  {event.time}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.metaRow}>
+            <View style={styles.iconBox}>
+              <Ionicons name="calendar-outline" size={16} color={colors.text} />
+            </View>
+            <View style={styles.metaTextWrap}>
+              <Text style={styles.metaLabel}>Date</Text>
+              <Text style={styles.metaValue} numberOfLines={1}>
+                {event.date}
+              </Text>
+            </View>
           </View>
-          <View style={styles.metaItem}>
-            <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
-            <Text style={styles.metaText} numberOfLines={1}>
-              {event.location}
-            </Text>
-          </View>
-          <View style={styles.metaItem}>
-            <Ionicons name="people-outline" size={14} color={colors.textSecondary} />
-            <Text style={styles.metaText} numberOfLines={1}>
-              {event.organizer}
-            </Text>
+
+          <View style={styles.metaRow}>
+            <View style={styles.iconBox}>
+              <Ionicons name="location-outline" size={16} color={colors.text} />
+            </View>
+            <View style={styles.metaTextWrap}>
+              <Text style={styles.metaLabel}>Venue</Text>
+              <Text style={styles.metaValue} numberOfLines={1}>
+                {event.location}
+              </Text>
+            </View>
           </View>
         </View>
       </View>
@@ -91,80 +114,125 @@ export function EventCard({ event, onPress }: EventCardProps) {
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: "hidden",
     marginBottom: spacing.lg,
   },
   pressed: {
-    opacity: 0.92,
+    borderColor: colors.borderHover,
+    opacity: 0.96,
+  },
+  imageWrapper: {
+    position: "relative",
+    width: "100%",
+    aspectRatio: 16 / 9,
+    backgroundColor: colors.surfaceMuted,
   },
   image: {
     width: "100%",
-    height: 168,
-    backgroundColor: colors.surfaceMuted,
+    height: "100%",
   },
   imagePlaceholder: {
     alignItems: "center",
     justifyContent: "center",
   },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  badgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  categoryBadge: {
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radius.full,
-  },
-  categoryText: {
-    ...typography.label,
-    color: colors.primary,
-  },
   priceBadge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radius.full,
+    position: "absolute",
+    top: spacing.md,
+    right: spacing.md,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   freeBadge: {
-    backgroundColor: colors.successLight,
+    backgroundColor: "rgba(255, 255, 255, 0.95)",
+    borderColor: "rgba(229, 229, 234, 0.8)",
   },
   paidBadge: {
-    backgroundColor: colors.warningLight,
+    backgroundColor: "rgba(17, 17, 17, 0.92)",
+    borderColor: "rgba(255, 255, 255, 0.12)",
   },
   priceText: {
-    ...typography.label,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.3,
   },
   freeText: {
-    color: colors.success,
+    color: colors.text,
   },
   paidText: {
-    color: colors.warning,
+    color: colors.white,
+  },
+  content: {
+    padding: spacing.xl,
+    gap: spacing.lg,
+  },
+  titleBlock: {
+    position: "relative",
+    paddingLeft: 14,
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  accentBar: {
+    position: "absolute",
+    left: 0,
+    top: 2,
+    bottom: 2,
+    width: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
+  },
+  titleTextWrap: {
+    gap: 2,
+  },
+  orgRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  organizer: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    color: colors.textSecondary,
   },
   title: {
     ...typography.h3,
   },
-  tagline: {
-    ...typography.caption,
-  },
   metaList: {
-    gap: 4,
-    marginTop: spacing.xs,
+    gap: spacing.md,
   },
-  metaItem: {
+  metaRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: spacing.md,
   },
-  metaText: {
-    ...typography.caption,
+  iconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  metaTextWrap: {
     flex: 1,
+    justifyContent: "center",
+  },
+  metaLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: colors.textSecondary,
+  },
+  metaValue: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: colors.text,
   },
 });

@@ -11,7 +11,7 @@ import { colors, radius, spacing, typography } from "@/src/theme";
 interface ButtonProps {
   title: string;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "outline" | "danger";
+  variant?: "primary" | "dark" | "outline" | "danger";
   loading?: boolean;
   disabled?: boolean;
   style?: ViewStyle;
@@ -26,6 +26,7 @@ export function Button({
   style,
 }: ButtonProps) {
   const isDisabled = disabled || loading;
+  const isDarkText = variant === "primary" || variant === "outline";
 
   return (
     <Pressable
@@ -41,15 +42,14 @@ export function Button({
     >
       {loading ? (
         <ActivityIndicator
-          color={variant === "outline" || variant === "secondary" ? colors.primary : colors.white}
+          color={isDarkText ? colors.text : colors.white}
           size="small"
         />
       ) : (
         <Text
           style={[
             styles.text,
-            variant === "outline" && styles.outlineText,
-            variant === "secondary" && styles.secondaryText,
+            isDarkText ? styles.darkText : styles.lightText,
           ]}
         >
           {title}
@@ -62,19 +62,19 @@ export function Button({
 const styles = StyleSheet.create({
   base: {
     height: 48,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.xl,
   },
   primary: {
+    backgroundColor: colors.accent,
+  },
+  dark: {
     backgroundColor: colors.primary,
   },
-  secondary: {
-    backgroundColor: colors.primaryLight,
-  },
   outline: {
-    backgroundColor: "transparent",
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -82,19 +82,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.danger,
   },
   pressed: {
-    opacity: 0.85,
+    opacity: 0.88,
+    transform: [{ scale: 0.985 }],
   },
   disabled: {
     opacity: 0.55,
   },
   text: {
     ...typography.bodyBold,
-    color: colors.white,
+    fontSize: 14,
   },
-  outlineText: {
+  darkText: {
     color: colors.text,
   },
-  secondaryText: {
-    color: colors.primary,
+  lightText: {
+    color: colors.white,
   },
 });

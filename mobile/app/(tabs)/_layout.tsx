@@ -7,17 +7,18 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.primary,
+        tabBarActiveTintColor: colors.text,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
+          borderTopWidth: 1,
           height: 62,
           paddingBottom: 8,
           paddingTop: 6,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
+          fontSize: 11.5,
           fontWeight: "600",
         },
         headerStyle: {
@@ -25,7 +26,7 @@ export default function TabLayout() {
         },
         headerTintColor: colors.text,
         headerTitleStyle: {
-          fontWeight: "700",
+          fontWeight: "800",
           fontSize: 18,
         },
         headerShadowVisible: false,
@@ -40,7 +41,7 @@ export default function TabLayout() {
             <Ionicons
               name={focused ? "home" : "home-outline"}
               size={22}
-              color={typeof color === "string" ? color : colors.primary}
+              color={typeof color === "string" ? color : colors.text}
             />
           ),
         }}
@@ -54,7 +55,7 @@ export default function TabLayout() {
             <Ionicons
               name={focused ? "compass" : "compass-outline"}
               size={22}
-              color={typeof color === "string" ? color : colors.primary}
+              color={typeof color === "string" ? color : colors.text}
             />
           ),
         }}
@@ -68,7 +69,7 @@ export default function TabLayout() {
             <Ionicons
               name={focused ? "ticket" : "ticket-outline"}
               size={22}
-              color={typeof color === "string" ? color : colors.primary}
+              color={typeof color === "string" ? color : colors.text}
             />
           ),
         }}
@@ -82,7 +83,7 @@ export default function TabLayout() {
             <Ionicons
               name={focused ? "person" : "person-outline"}
               size={22}
-              color={typeof color === "string" ? color : colors.primary}
+              color={typeof color === "string" ? color : colors.text}
             />
           ),
         }}

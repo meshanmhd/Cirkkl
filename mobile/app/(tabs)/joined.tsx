@@ -50,7 +50,7 @@ export default function JoinedScreen() {
     return (
       <Screen>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.text} />
         </View>
       </Screen>
     );
@@ -78,7 +78,7 @@ export default function JoinedScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => loadTickets(true)}
-            tintColor={colors.primary}
+            tintColor={colors.text}
           />
         }
         renderItem={({ item }) => (
@@ -86,21 +86,27 @@ export default function JoinedScreen() {
             onPress={() => router.push(`/event/${item.eventId}`)}
             style={({ pressed }) => [styles.card, pressed && styles.pressed]}
           >
-            <View style={styles.cardHeader}>
-              <Text style={styles.eventTitle} numberOfLines={1}>
-                {item.eventTitle}
-              </Text>
-              <View style={styles.statusBadge}>
-                <Text style={styles.statusBadgeText}>{item.status.toUpperCase()}</Text>
+            <View style={styles.accentBar} />
+            <View style={styles.cardBody}>
+              <View style={styles.cardHeader}>
+                <Text style={styles.eventTitle} numberOfLines={1}>
+                  {item.eventTitle}
+                </Text>
+                <View style={styles.statusBadge}>
+                  <Text style={styles.statusBadgeText}>{item.status.toUpperCase()}</Text>
+                </View>
+              </View>
+              {item.dateStr || item.startDate ? (
+                <Text style={styles.meta}>
+                  {item.dateStr || item.startDate}
+                  {item.startTime ? ` · ${item.startTime}` : ""}
+                </Text>
+              ) : null}
+              <View style={styles.ticketRow}>
+                <Ionicons name="qr-code-outline" size={14} color={colors.textSecondary} />
+                <Text style={styles.ticketCode}>{item.ticketCode}</Text>
               </View>
             </View>
-            {item.dateStr || item.startDate ? (
-              <Text style={styles.meta}>
-                {item.dateStr || item.startDate}
-                {item.startTime ? ` · ${item.startTime}` : ""}
-              </Text>
-            ) : null}
-            <Text style={styles.ticketCode}>Ticket Code: {item.ticketCode}</Text>
           </Pressable>
         )}
         ListEmptyComponent={
@@ -152,15 +158,26 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   card: {
+    flexDirection: "row",
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
+    gap: spacing.md,
+  },
+  accentBar: {
+    width: 4,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
+  },
+  cardBody: {
+    flex: 1,
     gap: spacing.xs,
   },
   pressed: {
-    opacity: 0.9,
+    borderColor: colors.borderHover,
+    opacity: 0.94,
   },
   cardHeader: {
     flexDirection: "row",
@@ -173,21 +190,26 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   statusBadge: {
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.accentSoft,
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderRadius: radius.full,
   },
   statusBadgeText: {
     ...typography.label,
-    color: colors.primary,
+    color: colors.text,
   },
   meta: {
     ...typography.caption,
   },
+  ticketRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: spacing.xs,
+  },
   ticketCode: {
     ...typography.label,
     color: colors.text,
-    marginTop: spacing.xs,
   },
 });
