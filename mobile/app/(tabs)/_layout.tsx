@@ -37,7 +37,11 @@ export default function TabLayout() {
           title: "Home",
           headerTitle: "Cirkkl",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "home" : "home-outline"} size={22} color={color} />
+            <Ionicons
+              name={focused ? "home" : "home-outline"}
+              size={22}
+              color={typeof color === "string" ? color : colors.primary}
+            />
           ),
         }}
       />
@@ -47,7 +51,11 @@ export default function TabLayout() {
           title: "Events",
           headerTitle: "Explore Events",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "compass" : "compass-outline"} size={22} color={color} />
+            <Ionicons
+              name={focused ? "compass" : "compass-outline"}
+              size={22}
+              color={typeof color === "string" ? color : colors.primary}
+            />
           ),
         }}
       />
@@ -57,7 +65,11 @@ export default function TabLayout() {
           title: "Joined",
           headerTitle: "My Events",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "ticket" : "ticket-outline"} size={22} color={color} />
+            <Ionicons
+              name={focused ? "ticket" : "ticket-outline"}
+              size={22}
+              color={typeof color === "string" ? color : colors.primary}
+            />
           ),
         }}
       />
@@ -67,7 +79,11 @@ export default function TabLayout() {
           title: "Profile",
           headerTitle: "Profile",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "person" : "person-outline"} size={22} color={color} />
+            <Ionicons
+              name={focused ? "person" : "person-outline"}
+              size={22}
+              color={typeof color === "string" ? color : colors.primary}
+            />
           ),
         }}
       />
