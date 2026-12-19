@@ -33,6 +33,12 @@ export default function TabLayout() {
           }}
         />
         <Tabs.Screen
+          name="managing"
+          options={{
+            title: "Managing",
+          }}
+        />
+        <Tabs.Screen
           name="profile"
           options={{
             title: "Profile",

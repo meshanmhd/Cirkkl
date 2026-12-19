@@ -4,6 +4,7 @@ import {
   GetMineRegistrationOutput,
   ListEventsInput,
   ListEventsOutput,
+  ListManagedEventsOutput,
   MyTicketsOutput,
   RegisterForEventInput,
   RegisterForEventOutput,
@@ -56,6 +57,12 @@ export async function getMyRegistration(eventId: string): Promise<GetMineRegistr
 
 export async function getMyTickets(): Promise<MyTicketsOutput> {
   return apiFetch<MyTicketsOutput>("/registrations/my-tickets", {
+    method: "GET",
+  });
+}
+
+export async function getManagedEvents(): Promise<ListManagedEventsOutput> {
+  return apiFetch<ListManagedEventsOutput>("/events/managed", {
     method: "GET",
   });
 }

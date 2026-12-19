@@ -12,9 +12,11 @@ import {
   Compass,
   House,
   Search,
+  Settings2,
   User,
   type LucideIcon,
 } from "lucide-react-native";
+import { useAuth } from "@/src/context/AuthContext";
 import { colors, radius } from "@/src/theme";
 
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>>[0];
@@ -23,6 +25,7 @@ const TAB_ICONS: Record<string, LucideIcon> = {
   index: House,
   events: CalendarFold,
   organisation: Compass,
+  managing: Settings2,
   profile: User,
 };
 
@@ -42,11 +45,16 @@ export function FloatingTabBar({
   insets,
 }: TabBarProps) {
   const bottomOffset = Math.max(insets.bottom, 14);
+  const { isManagingEvents } = useAuth();
   const [pillWidth, setPillWidth] = useState(0);
   const [searchSelected, setSearchSelected] = useState(false);
   const hasInitialized = useRef(false);
 
-  const visibleRoutes = state.routes.filter((route) => VISIBLE_TABS.has(route.name));
+  const visibleRoutes = state.routes.filter((route) => {
+    if (!VISIBLE_TABS.has(route.name)) return false;
+    if (route.name === "managing" && !isManagingEvents) return false;
+    return true;
+  });
   const currentKey = state.routes[state.index]?.key;
   const activeVisibleIndex = Math.max(
     0,

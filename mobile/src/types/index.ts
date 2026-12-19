@@ -295,6 +295,28 @@ export interface UpdateProfileOutput {
   profile: UserProfile;
 }
 
+export interface ManagedEventItem {
+  id: string;
+  title: string;
+  slug: string;
+  date: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  time?: string | null;
+  endTime?: string | null;
+  category: string | null;
+  status: EventStatus;
+  visibility: EventVisibility | null;
+  price: EventPriceType | null;
+  organisationId: string;
+  organisationName: string;
+  role: "manager" | "volunteer" | "viewer";
+}
+
+export interface ListManagedEventsOutput {
+  items: ManagedEventItem[];
+}
+
 export interface ApiErrorPayload {
   error?: {
     code?: string;
