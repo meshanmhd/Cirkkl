@@ -41,6 +41,22 @@ export async function assertPrivateEventAccess(
   }
 }
 
+export function mapOrgPermissionsToEventManagementRole(
+  perms: string[]
+): "manager" | "volunteer" | null {
+  if (
+    perms.includes("events.edit") ||
+    perms.includes("events.manage_registrations") ||
+    perms.includes("events.create")
+  ) {
+    return "manager";
+  }
+  if (perms.includes("events.scan_attendance")) {
+    return "volunteer";
+  }
+  return null;
+}
+
 /**
  * Resolves the caller's management role on an event ("owner" | "admin" | "manager" | "viewer").
  * Returns null if the caller has no management access on the event.
@@ -79,12 +95,13 @@ export async function resolveEventManagementRole(
         if (perms.includes(requiredOrgPermission)) {
           return "manager";
         }
-      } else if (perms.includes("events.edit") || perms.includes("events.manage_registrations")) {
-        bestRole = "manager";
-      } else if (perms.includes("events.scan_attendance")) {
-        bestRole = "volunteer";
-      } else if (perms.includes("events.view")) {
-        bestRole = "viewer";
+      } else {
+        const mapped = mapOrgPermissionsToEventManagementRole(perms);
+        if (mapped) {
+          bestRole = mapped;
+        } else if (perms.includes("events.view")) {
+          bestRole = "viewer";
+        }
       }
     }
   }

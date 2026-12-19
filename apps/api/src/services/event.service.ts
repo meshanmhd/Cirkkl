@@ -2,7 +2,11 @@ import { EventRepo, MemberRepo, OrganisationRepo, TicketRepo, TransactionRunner 
 import { StorageProvider } from "../ports/storage.provider";
 import { Event, EventStatus, Organisation, Ticket } from "../ports/domain";
 import { CallerContext } from "./auth.service";
-import { assertEventManagementAccess, assertPrivateEventAccess } from "./event-access";
+import {
+  assertEventManagementAccess,
+  assertPrivateEventAccess,
+  mapOrgPermissionsToEventManagementRole,
+} from "./event-access";
 import { buildLocalDateTime, parseDateStr, parseTimeStr } from "./event-dates";
 import { badRequest, conflict, forbidden, notFound, unauthorized } from "../errors";
 
@@ -197,6 +201,40 @@ export class EventService {
     return caller.orgId;
   }
 
+  private async assignDefaultEventRoles(eventId: string, orgId: string): Promise<void> {
+    if (!this.memberRepo || !this.orgRepo?.listRoles) return;
+
+    const orgRoles = await this.orgRepo.listRoles(orgId);
+    const roleMap = new Map<string, "manager" | "volunteer">();
+    for (const orgRole of orgRoles) {
+      const slug = orgRole.slug.toLowerCase();
+      if (slug === "member") continue;
+      const mapped = mapOrgPermissionsToEventManagementRole(orgRole.permissions ?? []);
+      if (mapped) {
+        roleMap.set(slug, mapped);
+      }
+    }
+
+    if (roleMap.size === 0) return;
+
+    let page = 1;
+    const limit = 200;
+    while (true) {
+      const res = await this.memberRepo.findManyByOrg(orgId, undefined, { page, limit });
+      for (const member of res.items) {
+        if (!member.userId) continue;
+        const normalizedRole = (member.role || "member").toLowerCase();
+        if (normalizedRole === "member") continue;
+        const eventRole = roleMap.get(normalizedRole);
+        if (eventRole) {
+          await this.eventRepo.assignRole(eventId, member.userId, eventRole);
+        }
+      }
+      if (page >= res.totalPages || res.items.length === 0) break;
+      page += 1;
+    }
+  }
+
   async createEvent(input: any, caller: CallerContext): Promise<any> {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required to create events");
@@ -285,6 +323,8 @@ export class EventService {
     if (input.hosts && Array.isArray(input.hosts) && input.hosts.length > 0) {
       await this.eventRepo.setHosts(created.id, input.hosts);
     }
+
+    await this.assignDefaultEventRoles(created.id, caller.orgId);
 
     let tickets: Ticket[] = [];
     if (input.tickets && Array.isArray(input.tickets) && input.tickets.length > 0) {
