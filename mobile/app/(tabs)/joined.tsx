@@ -71,6 +71,7 @@ export default function JoinedScreen() {
   return (
     <Screen>
       <FlatList
+        showsVerticalScrollIndicator={false}
         data={tickets}
         keyExtractor={(item) => item.ticketCode}
         contentContainerStyle={styles.listContent}

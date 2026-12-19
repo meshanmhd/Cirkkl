@@ -75,7 +75,7 @@ export default function ProfileScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.container}>
         <View style={styles.card}>
           <View style={styles.accentBar} />
           <View style={styles.cardContent}>

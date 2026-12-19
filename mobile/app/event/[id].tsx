@@ -105,7 +105,7 @@ export default function EventDetailScreen() {
         </View>
       ) : (
         <View style={styles.flex}>
-          <ScrollView contentContainerStyle={styles.scrollContent}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
             {event.image ? (
               <Image source={{ uri: event.image }} style={styles.banner} resizeMode="cover" />
             ) : null}

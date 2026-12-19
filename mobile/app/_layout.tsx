@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Image, StyleSheet, View } from "react-native";
 import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -63,7 +63,12 @@ function AuthGate() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <Image
+          source={require("../assets/images/favicon.png")}
+          style={styles.loadingLogo}
+          resizeMode="contain"
+        />
+        <ActivityIndicator size="small" color={colors.primary} style={styles.loadingSpinner} />
       </View>
     );
   }
@@ -84,5 +89,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.background,
+  },
+  loadingLogo: {
+    width: 56,
+    height: 56,
+  },
+  loadingSpinner: {
+    marginTop: 16,
   },
 });

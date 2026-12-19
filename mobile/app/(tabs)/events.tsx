@@ -132,6 +132,7 @@ export default function EventsScreen() {
         </View>
       ) : (
         <FlatList
+          showsVerticalScrollIndicator={false}
           data={events}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}

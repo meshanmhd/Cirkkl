@@ -9,7 +9,7 @@ interface ScreenProps {
   style?: ViewStyle;
 }
 
-export function Screen({ children, edges = ["left", "right"], style }: ScreenProps) {
+export function Screen({ children, edges = ["top", "left", "right"], style }: ScreenProps) {
   return (
     <SafeAreaView edges={edges} style={[styles.safe, style]}>
       <View style={styles.inner}>{children}</View>
