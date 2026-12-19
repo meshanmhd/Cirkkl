@@ -31,3 +31,9 @@ yarn-error.log*
 
 *.tsbuildinfo
 next-env.d.ts
+
+# Mobile (Expo)
+mobile/node_modules
+.expo
+.env
+
