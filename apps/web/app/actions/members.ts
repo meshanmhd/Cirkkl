@@ -2,12 +2,9 @@
 
 import { api } from "@/lib/api";
 
-const VALID_ROLES = ["ceo", "lead", "co-lead", "member"];
-
 export async function updateMemberRole(memberId: string, newRole: string) {
-  const normalizedRole = newRole.toLowerCase();
-
-  if (!VALID_ROLES.includes(normalizedRole)) {
+  const normalizedRole = newRole.trim().toLowerCase();
+  if (!normalizedRole || normalizedRole === "owner") {
     return { error: `Invalid role: ${newRole}` };
   }
 

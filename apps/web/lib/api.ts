@@ -1,31 +1,51 @@
 import { z } from "zod";
 import {
+  AcceptOrgInviteOutput,
+  AcceptOrgInviteOutputSchema,
   AcceptTeamInviteOutput,
   AcceptTeamInviteOutputSchema,
   ApproveRegistrationOutput,
   ApproveRegistrationOutputSchema,
+  CancelOrgMemberInviteOutput,
+  CancelOrgMemberInviteOutputSchema,
   CancelRegistrationOutput,
   CancelRegistrationOutputSchema,
   ConfirmAttendanceOutput,
   ConfirmAttendanceOutputSchema,
+  CreateAnnouncementInput,
+  CreateAnnouncementOutput,
+  CreateAnnouncementOutputSchema,
   CreateEventInput,
   CreateEventOutput,
   CreateEventOutputSchema,
   CreateEventRoleOutput,
   CreateEventRoleOutputSchema,
+  CreateOrgRoleInput,
+  CreateOrgRoleOutput,
+  CreateOrgRoleOutputSchema,
   CreatePaymentInput,
   CreatePaymentOutput,
   CreatePaymentOutputSchema,
+  DeclineOrgInviteOutput,
+  DeclineOrgInviteOutputSchema,
   DeclineTeamInviteOutput,
   DeclineTeamInviteOutputSchema,
+  DeleteAnnouncementOutput,
+  DeleteAnnouncementOutputSchema,
+  DeleteCommunityOutput,
+  DeleteCommunityOutputSchema,
   DeleteEventOutput,
   DeleteEventOutputSchema,
   DeleteEventRoleOutput,
   DeleteEventRoleOutputSchema,
   DeleteNotificationOutput,
   DeleteNotificationOutputSchema,
+  DeleteOrgRoleOutput,
+  DeleteOrgRoleOutputSchema,
   EventRoleMember,
   EventStatus,
+  GetCommunityDetailOutput,
+  GetCommunityDetailOutputSchema,
   GetEventOutput,
   GetEventOutputSchema,
   GetEventRolesOutput,
@@ -34,13 +54,32 @@ import {
   GetForOrgOutputSchema,
   GetMineRegistrationOutput,
   GetMineRegistrationOutputSchema,
+  GetOrgAboutOutput,
+  GetOrgAboutOutputSchema,
+  GetOrgContextOutput,
+  GetOrgContextOutputSchema,
   GetOrgEventRegistrationsOutput,
   GetOrgEventRegistrationsOutputSchema,
+  GetOrgSettingsOutput,
+  GetOrgSettingsOutputSchema,
   GetProfileOutput,
   GetProfileOutputSchema,
+  InviteOrgMemberInput,
+  InviteOrgMemberOutput,
+  InviteOrgMemberOutputSchema,
+  JoinCommunityOutput,
+  JoinCommunityOutputSchema,
+  ListCommunitiesInput,
+  ListCommunitiesOutput,
+  ListCommunitiesOutputSchema,
+  ListMyCommunitiesInput,
+  ListMyCommunitiesOutput,
+  ListMyCommunitiesOutputSchema,
   ListEventsInput,
   ListEventsOutput,
   ListEventsOutputSchema,
+  ListManagedEventsOutput,
+  ListManagedEventsOutputSchema,
   ListMembersInput,
   ListMembersOutput,
   ListMembersOutputSchema,
@@ -50,24 +89,48 @@ import {
   ListOrgEventsInput,
   ListOrgEventsOutput,
   ListOrgEventsOutputSchema,
+  ListOrgActivityLogsOutput,
+  ListOrgActivityLogsOutputSchema,
+  ListOrgJoinRequestsOutput,
+  ListOrgJoinRequestsOutputSchema,
+  ListOrgMemberInvitesOutput,
+  ListOrgMemberInvitesOutputSchema,
+  ListOrgRolesOutput,
+  ListOrgRolesOutputSchema,
+  ListAnnouncementsOutput,
+  ListAnnouncementsOutputSchema,
   LoginInput,
   LoginOutput,
   LoginOutputSchema,
   LogoutOutput,
   LogoutOutputSchema,
+  LookupMemberCandidateOutput,
+  LookupMemberCandidateOutputSchema,
   LookupTeammateOutput,
   LookupTeammateOutputSchema,
+  ManagedEventItem,
   MarkAllNotificationsReadOutput,
   MarkAllNotificationsReadOutputSchema,
   MarkNotificationReadOutput,
   MarkNotificationReadOutputSchema,
   MeOutput,
   MeOutputSchema,
+  MemberInviteCandidate,
+  MyActivitiesInput,
+  MyActivitiesOutput,
+  MyActivitiesOutputSchema,
   MyTicketsOutput,
   MyTicketsOutputSchema,
   NotificationItem,
+  OrgAbout,
+  OrgActivityLogItem,
   OrgEventRegistrationItem,
+  OrgJoinRequestItem,
+  OrgMemberInviteItem,
   OrgMemberItem,
+  OrgPermission,
+  OrgRoleItem,
+  OrgSettings,
   RefreshOutput,
   RefreshOutputSchema,
   RegisterForEventInput,
@@ -76,11 +139,15 @@ import {
   RegistrationStatus,
   RejectRegistrationOutput,
   RejectRegistrationOutputSchema,
+  RemoveMemberOutput,
+  RemoveMemberOutputSchema,
   RequestUploadInput,
   RequestUploadOutput,
   RequestUploadOutputSchema,
   ResendOrgOtpOutput,
   ResendOrgOtpOutputSchema,
+  ReviewOrgJoinRequestOutput,
+  ReviewOrgJoinRequestOutputSchema,
   ScanAttendanceOutput,
   ScanAttendanceOutputSchema,
   SignupInput,
@@ -88,8 +155,15 @@ import {
   SignupOutputSchema,
   ToggleAttendanceOutput,
   ToggleAttendanceOutputSchema,
+  ToggleArchiveCommunityOutput,
+  ToggleArchiveCommunityOutputSchema,
+  ToggleDisableCommunityOutput,
+  ToggleDisableCommunityOutputSchema,
   UnreadNotificationsCountOutput,
   UnreadNotificationsCountOutputSchema,
+  UpdateAnnouncementInput,
+  UpdateAnnouncementOutput,
+  UpdateAnnouncementOutputSchema,
   UpdateAvatarOutput,
   UpdateAvatarOutputSchema,
   UpdateEventBody,
@@ -99,19 +173,39 @@ import {
   UpdateEventStatusOutputSchema,
   UpdateMemberRoleOutput,
   UpdateMemberRoleOutputSchema,
+  UpdateOrgAboutInput,
+  UpdateOrgAboutOutput,
+  UpdateOrgAboutOutputSchema,
+  UpdateOrgRoleInput,
+  UpdateOrgRoleOutput,
+  UpdateOrgRoleOutputSchema,
+  UpdateOrgSettingsInput,
+  UpdateOrgSettingsOutput,
+  UpdateOrgSettingsOutputSchema,
   UpdateProfileInput,
   UpdateProfileOutput,
   UpdateProfileOutputSchema,
   VerifyOrgOtpOutput,
   VerifyOrgOtpOutputSchema,
 } from "@cirkkl/contracts";
-import { ACCESS_TOKEN_COOKIE } from "@/lib/auth/cookies";
+import { ACCESS_TOKEN_COOKIE, MANAGING_ORG_COOKIE } from "@/lib/auth/cookies";
 
 export type {
   NotificationItem,
+  OrgAbout,
+  OrgActivityLogItem,
   OrgEventRegistrationItem,
+  OrgJoinRequestItem,
   OrgMemberItem,
+  OrgMemberInviteItem,
+  OrgPermission,
+  OrgRoleItem,
+  OrgSettings,
+  GetOrgContextOutput,
+  UpdateOrgSettingsInput,
+  MemberInviteCandidate,
   EventRoleMember,
+  ManagedEventItem,
   CreateEventInput,
   UpdateEventBody,
   RegistrationStatus,
@@ -190,15 +284,20 @@ export function getErrorMessage(err: unknown, fallback: string = "An error occur
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
 async function getServerAccessToken(): Promise<string | undefined> {
+  const { token } = await getServerAuthCookies();
+  return token;
+}
+
+async function getServerAuthCookies(): Promise<{ token?: string; managingOrgId?: string }> {
   try {
     const { cookies } = await import("next/headers");
     const cookieStore = await cookies();
     const token = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
-    console.log('[API] getServerAccessToken:', token ? `Found (${token.substring(0, 20)}...)` : 'NOT FOUND');
-    return token;
+    const managingOrgId = cookieStore.get(MANAGING_ORG_COOKIE)?.value?.trim();
+    return { token, managingOrgId: managingOrgId || undefined };
   } catch (error) {
-    console.log('[API] getServerAccessToken error:', error);
-    return undefined;
+    console.log('[API] getServerAuthCookies error:', error);
+    return {};
   }
 }
 
@@ -234,10 +333,13 @@ async function request<T>(
     if (proxySecret) {
       headers.set("x-internal-proxy-secret", proxySecret);
     }
-    if (!headers.has("Authorization")) {
-      const serverToken = await getServerAccessToken();
-      if (serverToken) {
+    if (!headers.has("Authorization") || !headers.has("x-org-id")) {
+      const { token: serverToken, managingOrgId } = await getServerAuthCookies();
+      if (serverToken && !headers.has("Authorization")) {
         headers.set("Authorization", `Bearer ${serverToken}`);
+      }
+      if (managingOrgId && !headers.has("x-org-id")) {
+        headers.set("x-org-id", managingOrgId);
       }
     }
   }
@@ -368,6 +470,46 @@ export const api = {
       }
     },
   },
+  communities: {
+    list: async (params?: Partial<ListCommunitiesInput>): Promise<ListCommunitiesOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.category) searchParams.set("category", params.category);
+      if (params?.verifiedFilter) searchParams.set("verifiedFilter", params.verifiedFilter);
+      if (params?.sort) searchParams.set("sort", params.sort);
+      if (params?.page) searchParams.set("page", String(params.page));
+      if (params?.limit) searchParams.set("limit", String(params.limit));
+
+      const query = searchParams.toString();
+      const path = `/api/v1/communities${query ? `?${query}` : ""}`;
+      return request<ListCommunitiesOutput>(path, { method: "GET" }, ListCommunitiesOutputSchema);
+    },
+    mine: async (params?: Partial<ListMyCommunitiesInput>): Promise<ListMyCommunitiesOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.relation) searchParams.set("relation", params.relation);
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.category) searchParams.set("category", params.category);
+      if (params?.sort) searchParams.set("sort", params.sort);
+      if (params?.page) searchParams.set("page", String(params.page));
+      if (params?.limit) searchParams.set("limit", String(params.limit));
+
+      const query = searchParams.toString();
+      const path = `/api/v1/communities/mine${query ? `?${query}` : ""}`;
+      return request<ListMyCommunitiesOutput>(path, { method: "GET" }, ListMyCommunitiesOutputSchema);
+    },
+    get: async (id: string): Promise<GetCommunityDetailOutput> => {
+      const path = `/api/v1/communities/${encodeURIComponent(id)}`;
+      return request<GetCommunityDetailOutput>(path, { method: "GET" }, GetCommunityDetailOutputSchema);
+    },
+    join: async (id: string): Promise<JoinCommunityOutput> => {
+      const path = `/api/v1/communities/${encodeURIComponent(id)}/join`;
+      return request<JoinCommunityOutput>(path, { method: "POST" }, JoinCommunityOutputSchema);
+    },
+    leave: async (id: string): Promise<JoinCommunityOutput> => {
+      const path = `/api/v1/communities/${encodeURIComponent(id)}/join`;
+      return request<JoinCommunityOutput>(path, { method: "DELETE" }, JoinCommunityOutputSchema);
+    },
+  },
   events: {
     list: async (params?: Partial<ListEventsInput>): Promise<ListEventsOutput> => {
       const searchParams = new URLSearchParams();
@@ -394,6 +536,9 @@ export const api = {
       const query = searchParams.toString();
       const path = `/api/v1/org/events${query ? `?${query}` : ""}`;
       return request<ListOrgEventsOutput>(path, { method: "GET" }, ListOrgEventsOutputSchema);
+    },
+    listManaged: async (): Promise<ListManagedEventsOutput> => {
+      return request<ListManagedEventsOutput>("/api/v1/events/managed", { method: "GET" }, ListManagedEventsOutputSchema);
     },
     getForOrg: async (id: string): Promise<GetForOrgOutput> => {
       const path = `/api/v1/org/events/${encodeURIComponent(id)}`;
@@ -490,6 +635,15 @@ export const api = {
         { method: "GET" },
         MyTicketsOutputSchema
       );
+    },
+    myActivities: async (params?: Partial<MyActivitiesInput>): Promise<MyActivitiesOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.filter) searchParams.set("filter", params.filter);
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.sort) searchParams.set("sort", params.sort);
+      const query = searchParams.toString();
+      const path = `/api/v1/registrations/activities${query ? `?${query}` : ""}`;
+      return request<MyActivitiesOutput>(path, { method: "GET" }, MyActivitiesOutputSchema);
     },
     lookupTeammate: async (
       eventId: string,
@@ -667,6 +821,9 @@ export const api = {
     },
   },
   org: {
+    getContext: async (): Promise<GetOrgContextOutput> => {
+      return request<GetOrgContextOutput>("/api/v1/org/context", { method: "GET" }, GetOrgContextOutputSchema);
+    },
     getEventRegistrations: async (
       eventId: string,
       params?: { status?: RegistrationStatus; search?: string; page?: number; limit?: number }
@@ -744,6 +901,43 @@ export const api = {
         UpdateMemberRoleOutputSchema
       );
     },
+    removeMember: async (memberId: string): Promise<RemoveMemberOutput> => {
+      const path = `/api/v1/org/members/${encodeURIComponent(memberId)}`;
+      return request<RemoveMemberOutput>(path, { method: "DELETE" }, RemoveMemberOutputSchema);
+    },
+    lookupMemberCandidate: async (identifier: string): Promise<LookupMemberCandidateOutput> => {
+      const path = `/api/v1/org/members/lookup?identifier=${encodeURIComponent(identifier)}`;
+      return request<LookupMemberCandidateOutput>(path, { method: "GET" }, LookupMemberCandidateOutputSchema);
+    },
+    inviteMember: async (body: InviteOrgMemberInput): Promise<InviteOrgMemberOutput> => {
+      return request<InviteOrgMemberOutput>(
+        "/api/v1/org/members/invite",
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+        InviteOrgMemberOutputSchema
+      );
+    },
+    listMemberInvites: async (): Promise<ListOrgMemberInvitesOutput> => {
+      return request<ListOrgMemberInvitesOutput>(
+        "/api/v1/org/members/invites",
+        { method: "GET" },
+        ListOrgMemberInvitesOutputSchema
+      );
+    },
+    cancelMemberInvite: async (inviteId: string): Promise<CancelOrgMemberInviteOutput> => {
+      const path = `/api/v1/org/members/invites/${encodeURIComponent(inviteId)}`;
+      return request<CancelOrgMemberInviteOutput>(path, { method: "DELETE" }, CancelOrgMemberInviteOutputSchema);
+    },
+    acceptInvite: async (inviteId: string): Promise<AcceptOrgInviteOutput> => {
+      const path = `/api/v1/org/invites/${encodeURIComponent(inviteId)}/accept`;
+      return request<AcceptOrgInviteOutput>(path, { method: "POST" }, AcceptOrgInviteOutputSchema);
+    },
+    declineInvite: async (inviteId: string): Promise<DeclineOrgInviteOutput> => {
+      const path = `/api/v1/org/invites/${encodeURIComponent(inviteId)}/decline`;
+      return request<DeclineOrgInviteOutput>(path, { method: "POST" }, DeclineOrgInviteOutputSchema);
+    },
     scanAttendance: async (eventId: string, ticketCode: string): Promise<ScanAttendanceOutput> => {
       const path = `/api/v1/org/events/${encodeURIComponent(eventId)}/attendance/scan`;
       return request<ScanAttendanceOutput>(
@@ -764,6 +958,188 @@ export const api = {
           body: JSON.stringify({ registrationId }),
         },
         ConfirmAttendanceOutputSchema
+      );
+    },
+    getAbout: async (): Promise<GetOrgAboutOutput> => {
+      return request<GetOrgAboutOutput>("/api/v1/org/about", { method: "GET" }, GetOrgAboutOutputSchema);
+    },
+    updateAbout: async (body: UpdateOrgAboutInput): Promise<UpdateOrgAboutOutput> => {
+      return request<UpdateOrgAboutOutput>(
+        "/api/v1/org/about",
+        {
+          method: "PUT",
+          body: JSON.stringify(body),
+        },
+        UpdateOrgAboutOutputSchema
+      );
+    },
+    listAnnouncements: async (): Promise<ListAnnouncementsOutput> => {
+      return request<ListAnnouncementsOutput>(
+        "/api/v1/org/announcements",
+        { method: "GET" },
+        ListAnnouncementsOutputSchema
+      );
+    },
+    createAnnouncement: async (body: CreateAnnouncementInput): Promise<CreateAnnouncementOutput> => {
+      return request<CreateAnnouncementOutput>(
+        "/api/v1/org/announcements",
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+        CreateAnnouncementOutputSchema
+      );
+    },
+    updateAnnouncement: async (
+      id: string,
+      body: UpdateAnnouncementInput
+    ): Promise<UpdateAnnouncementOutput> => {
+      const path = `/api/v1/org/announcements/${encodeURIComponent(id)}`;
+      return request<UpdateAnnouncementOutput>(
+        path,
+        {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        },
+        UpdateAnnouncementOutputSchema
+      );
+    },
+    deleteAnnouncement: async (id: string): Promise<DeleteAnnouncementOutput> => {
+      const path = `/api/v1/org/announcements/${encodeURIComponent(id)}`;
+      return request<DeleteAnnouncementOutput>(
+        path,
+        { method: "DELETE" },
+        DeleteAnnouncementOutputSchema
+      );
+    },
+    getSettings: async (): Promise<GetOrgSettingsOutput> => {
+      return request<GetOrgSettingsOutput>(
+        "/api/v1/org/settings",
+        { method: "GET" },
+        GetOrgSettingsOutputSchema
+      );
+    },
+    updateSettings: async (body: UpdateOrgSettingsInput): Promise<UpdateOrgSettingsOutput> => {
+      return request<UpdateOrgSettingsOutput>(
+        "/api/v1/org/settings",
+        {
+          method: "PUT",
+          body: JSON.stringify(body),
+        },
+        UpdateOrgSettingsOutputSchema
+      );
+    },
+    listJoinRequests: async (
+      status: "all" | "pending" | "approved" | "rejected" = "all"
+    ): Promise<ListOrgJoinRequestsOutput> => {
+      return request<ListOrgJoinRequestsOutput>(
+        `/api/v1/org/join-requests?status=${encodeURIComponent(status)}`,
+        { method: "GET" },
+        ListOrgJoinRequestsOutputSchema
+      );
+    },
+    approveJoinRequest: async (requestId: string): Promise<ReviewOrgJoinRequestOutput> => {
+      return request<ReviewOrgJoinRequestOutput>(
+        `/api/v1/org/join-requests/${encodeURIComponent(requestId)}/approve`,
+        { method: "POST" },
+        ReviewOrgJoinRequestOutputSchema
+      );
+    },
+    rejectJoinRequest: async (requestId: string): Promise<ReviewOrgJoinRequestOutput> => {
+      return request<ReviewOrgJoinRequestOutput>(
+        `/api/v1/org/join-requests/${encodeURIComponent(requestId)}/reject`,
+        { method: "POST" },
+        ReviewOrgJoinRequestOutputSchema
+      );
+    },
+    listRoles: async (): Promise<ListOrgRolesOutput> => {
+      return request<ListOrgRolesOutput>(
+        "/api/v1/org/roles",
+        { method: "GET" },
+        ListOrgRolesOutputSchema
+      );
+    },
+    createRole: async (body: CreateOrgRoleInput): Promise<CreateOrgRoleOutput> => {
+      return request<CreateOrgRoleOutput>(
+        "/api/v1/org/roles",
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+        CreateOrgRoleOutputSchema
+      );
+    },
+    updateRole: async (roleId: string, body: UpdateOrgRoleInput): Promise<UpdateOrgRoleOutput> => {
+      return request<UpdateOrgRoleOutput>(
+        `/api/v1/org/roles/${encodeURIComponent(roleId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        },
+        UpdateOrgRoleOutputSchema
+      );
+    },
+    deleteRole: async (roleId: string): Promise<DeleteOrgRoleOutput> => {
+      return request<DeleteOrgRoleOutput>(
+        `/api/v1/org/roles/${encodeURIComponent(roleId)}`,
+        { method: "DELETE" },
+        DeleteOrgRoleOutputSchema
+      );
+    },
+    listActivityLogs: async (params?: {
+      action?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }): Promise<ListOrgActivityLogsOutput> => {
+      const searchParams = new URLSearchParams();
+      if (params?.action && params.action !== "all") searchParams.set("action", params.action);
+      if (params?.search) searchParams.set("search", params.search);
+      if (params?.page) searchParams.set("page", String(params.page));
+      if (params?.limit) searchParams.set("limit", String(params.limit));
+      const query = searchParams.toString();
+      return request<ListOrgActivityLogsOutput>(
+        `/api/v1/org/activity-logs${query ? `?${query}` : ""}`,
+        { method: "GET" },
+        ListOrgActivityLogsOutputSchema
+      );
+    },
+    archiveCommunity: async (): Promise<ToggleArchiveCommunityOutput> => {
+      return request<ToggleArchiveCommunityOutput>(
+        "/api/v1/org/archive",
+        { method: "POST" },
+        ToggleArchiveCommunityOutputSchema
+      );
+    },
+    unarchiveCommunity: async (): Promise<ToggleArchiveCommunityOutput> => {
+      return request<ToggleArchiveCommunityOutput>(
+        "/api/v1/org/unarchive",
+        { method: "POST" },
+        ToggleArchiveCommunityOutputSchema
+      );
+    },
+    disableCommunity: async (): Promise<ToggleDisableCommunityOutput> => {
+      return request<ToggleDisableCommunityOutput>(
+        "/api/v1/org/disable",
+        { method: "POST" },
+        ToggleDisableCommunityOutputSchema
+      );
+    },
+    enableCommunity: async (): Promise<ToggleDisableCommunityOutput> => {
+      return request<ToggleDisableCommunityOutput>(
+        "/api/v1/org/enable",
+        { method: "POST" },
+        ToggleDisableCommunityOutputSchema
+      );
+    },
+    deleteCommunity: async (confirmText: string): Promise<DeleteCommunityOutput> => {
+      return request<DeleteCommunityOutput>(
+        "/api/v1/org/community",
+        {
+          method: "DELETE",
+          body: JSON.stringify({ confirmText }),
+        },
+        DeleteCommunityOutputSchema
       );
     },
   },

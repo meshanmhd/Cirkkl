@@ -1,10 +1,59 @@
-import { Kysely } from "kysely";
+import { Kysely, sql } from "kysely";
 import { Database } from "./database";
 import { ProfileRepo } from "../../ports/repositories";
 import { College, Profile } from "../../ports/domain";
 
 export class KyselyProfileRepo implements ProfileRepo {
+  private schemaEnsured: Promise<void> | null = null;
+
   constructor(private readonly db: Kysely<Database>) {}
+
+  private ensureSchema(): Promise<void> {
+    if (!this.schemaEnsured) {
+      this.schemaEnsured = (async () => {
+        try {
+          await sql`
+            ALTER TABLE profiles
+              ADD COLUMN IF NOT EXISTS date_of_birth text,
+              ADD COLUMN IF NOT EXISTS country text,
+              ADD COLUMN IF NOT EXISTS state text,
+              ADD COLUMN IF NOT EXISTS city text,
+              ADD COLUMN IF NOT EXISTS pincode text,
+              ADD COLUMN IF NOT EXISTS admission_year text,
+              ADD COLUMN IF NOT EXISTS graduation_year text,
+              ADD COLUMN IF NOT EXISTS alternate_email text,
+              ADD COLUMN IF NOT EXISTS whatsapp text,
+              ADD COLUMN IF NOT EXISTS banner_url text
+          `.execute(this.db);
+        } catch {
+          // Ignore if DB user lacks DDL or columns already exist
+        }
+      })();
+    }
+    return this.schemaEnsured;
+  }
+
+  private normalizeDateStr(val: unknown): string | null {
+    if (val == null) return null;
+    if (val instanceof Date) {
+      if (Number.isNaN(val.getTime())) return null;
+      const y = val.getFullYear();
+      const m = String(val.getMonth() + 1).padStart(2, "0");
+      const d = String(val.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+    const str = String(val).trim();
+    if (!str) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, "0");
+      const d = String(parsed.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+    return str;
+  }
 
   private mapRow(row: any, email: string = "", cklId: string | null = null): Profile {
     const rawCreated = row.created_at ? new Date(row.created_at) : new Date();
@@ -19,10 +68,20 @@ export class KyselyProfileRepo implements ProfileRepo {
       cklId: cklId ?? row.ckl_id ?? row.qr_code ?? null,
       college: row.college ?? row.college_name ?? null,
       branch: row.branch ?? row.department ?? null,
-      academicYear: row.academic_year ?? row.semester ?? null,
-      phoneNumber: row.phone_number ?? row.phone ?? null,
+      academicYear: row.academic_year != null ? String(row.academic_year) : row.semester != null ? String(row.semester) : null,
+      phoneNumber: row.phone_number != null ? String(row.phone_number) : row.phone != null ? String(row.phone) : null,
       gender: row.gender ?? null,
+      dateOfBirth: this.normalizeDateStr(row.date_of_birth),
+      country: row.country ?? null,
+      state: row.state ?? null,
+      city: row.city ?? null,
+      pincode: row.pincode != null ? String(row.pincode) : null,
+      admissionYear: row.admission_year != null ? String(row.admission_year) : null,
+      graduationYear: row.graduation_year != null ? String(row.graduation_year) : null,
+      alternateEmail: row.alternate_email ?? null,
+      whatsapp: row.whatsapp != null ? String(row.whatsapp) : null,
       avatarUrl: row.avatar_url ?? null,
+      bannerUrl: row.banner_url ?? null,
       isProfileCompleted: Boolean(row.is_profile_completed),
       linkedinUrl: row.linkedin_url ?? row.linkedin ?? null,
       githubUrl: row.github_url ?? row.github ?? null,
@@ -85,6 +144,7 @@ export class KyselyProfileRepo implements ProfileRepo {
 
   async findByUserId(userId: string): Promise<Profile | null> {
     try {
+      await this.ensureSchema();
       const row = await this.db
         .selectFrom("profiles")
         .selectAll()
@@ -183,7 +243,27 @@ export class KyselyProfileRepo implements ProfileRepo {
     return null;
   }
 
+  async findByEmail(email: string): Promise<Profile | null> {
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed) return null;
+    try {
+      const userRow = await (this.db as any)
+        .selectFrom("users")
+        .select(["id", "email"])
+        .where("email", "ilike", trimmed)
+        .executeTakeFirst();
+
+      if (userRow?.id) {
+        return this.findByUserId(userRow.id);
+      }
+    } catch (error) {
+      console.error(`Error finding profile for email ${email}:`, error);
+    }
+    return null;
+  }
+
   async create(data: Omit<Profile, "createdAt" | "updatedAt">): Promise<Profile> {
+    await this.ensureSchema();
     const baseValues = {
       id: data.userId,
       is_profile_completed: data.isProfileCompleted,
@@ -193,7 +273,17 @@ export class KyselyProfileRepo implements ProfileRepo {
       academic_year: data.academicYear ?? null,
       phone_number: data.phoneNumber ?? null,
       gender: data.gender ?? null,
+      date_of_birth: data.dateOfBirth ?? null,
+      country: data.country ?? null,
+      state: data.state ?? null,
+      city: data.city ?? null,
+      pincode: data.pincode ?? null,
+      admission_year: data.admissionYear ?? null,
+      graduation_year: data.graduationYear ?? null,
+      alternate_email: data.alternateEmail ?? null,
+      whatsapp: data.whatsapp ?? null,
       avatar_url: data.avatarUrl ?? null,
+      banner_url: data.bannerUrl ?? null,
       linkedin_url: data.linkedinUrl ?? null,
       github_url: data.githubUrl ?? null,
       bio: data.bio ?? null,
@@ -228,6 +318,7 @@ export class KyselyProfileRepo implements ProfileRepo {
   }
 
   async update(userId: string, data: Partial<Profile>): Promise<Profile> {
+    await this.ensureSchema();
     const values: Record<string, unknown> = {};
     if (data.cklId !== undefined) values.ckl_id = data.cklId;
     if (data.isProfileCompleted !== undefined) values.is_profile_completed = data.isProfileCompleted;
@@ -237,7 +328,17 @@ export class KyselyProfileRepo implements ProfileRepo {
     if (data.academicYear !== undefined) values.academic_year = data.academicYear;
     if (data.phoneNumber !== undefined) values.phone_number = data.phoneNumber;
     if (data.gender !== undefined) values.gender = data.gender;
+    if (data.dateOfBirth !== undefined) values.date_of_birth = this.normalizeDateStr(data.dateOfBirth);
+    if (data.country !== undefined) values.country = data.country;
+    if (data.state !== undefined) values.state = data.state;
+    if (data.city !== undefined) values.city = data.city;
+    if (data.pincode !== undefined) values.pincode = data.pincode;
+    if (data.admissionYear !== undefined) values.admission_year = data.admissionYear;
+    if (data.graduationYear !== undefined) values.graduation_year = data.graduationYear;
+    if (data.alternateEmail !== undefined) values.alternate_email = data.alternateEmail;
+    if (data.whatsapp !== undefined) values.whatsapp = data.whatsapp;
     if (data.avatarUrl !== undefined) values.avatar_url = data.avatarUrl;
+    if (data.bannerUrl !== undefined) values.banner_url = data.bannerUrl;
     if (data.linkedinUrl !== undefined) values.linkedin_url = data.linkedinUrl;
     if (data.githubUrl !== undefined) values.github_url = data.githubUrl;
     if (data.bio !== undefined) values.bio = data.bio;

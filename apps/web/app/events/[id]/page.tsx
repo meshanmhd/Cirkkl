@@ -8,8 +8,7 @@ import Footer from "@/components/layout/Footer";
 import { SlideButton } from "@/components/ui/SlideButton";
 import { StickyRegisterBar } from "@/components/ui/StickyRegisterBar";
 import CursorGrid from "@/components/CursorGrid";
-import { ShareButton } from "@/components/ui/share-button";
-import { BackButton } from "@/components/ui/back-button";
+import EventActionsMenu from "@/components/events/EventActionsMenu";
 import { format, parse } from "date-fns";
 import {
   Accordion,
@@ -185,20 +184,29 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
 
       {/* Banner */}
       <div className="relative z-10 w-full px-4 pt-4 sm:pt-8 max-w-7xl mx-auto">
-        <div className="w-full h-[35vh] md:h-[45vh] rounded-[2rem] overflow-hidden border border-[#E5E5EA]/50 relative bg-[#F5F5F7]">
-          <img
-            src={event.image}
-            alt={event.title}
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute top-4 left-4 z-20">
-            <BackButton />
-          </div>
+        <div className="w-full h-[35vh] md:h-[45vh] rounded-[20px] overflow-hidden border border-[#E5E5EA] relative bg-[#F5F5F7]">
+          {(event.image || event.organizerBannerUrl) ? (
+            <img
+              src={event.image || event.organizerBannerUrl || ""}
+              alt={event.title}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div
+              className="w-full h-full"
+              style={{ background: "linear-gradient(135deg, #111111 0%, #2b3315 65%, #cfe467 100%)" }}
+            />
+          )}
           <div className="absolute top-4 right-4 z-20">
-            <ShareButton 
-               url={`https://cirkkl.com/events/${event.id}`} 
-               title={event.title} 
-               description={event.description ?? undefined}
+            <EventActionsMenu
+              eventId={event.id}
+              title={event.title}
+              date={event.date}
+              time={event.time}
+              endDate={event.end_date}
+              endTime={event.end_time}
+              location={event.venue || event.location}
+              description={event.description}
             />
           </div>
         </div>
@@ -213,31 +221,32 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
               {/* Left Details */}
               <div className="flex-1 pb-12">
                 <div className="mb-8">
-                  <div className="flex flex-wrap items-center gap-3 mb-5">
+                  <div className="flex flex-wrap items-center gap-2.5 mb-5">
                     {eventStatus === 'upcoming' && (
-                      <span className="h-7 inline-flex items-center px-3 bg-white border border-[#E5E5EA] text-[#111111] text-xs font-semibold rounded-lg uppercase tracking-wide">
+                      <span className="h-7 inline-flex items-center px-3 rounded-lg border border-[#E5E5EA] bg-white text-[12px] font-medium text-[#6E6E73]">
                         Upcoming
                       </span>
                     )}
                     {eventStatus === 'live' && (
-                      <span className="h-7 inline-flex items-center gap-1.5 px-3 bg-red-50 border border-red-100 text-red-600 text-xs font-semibold rounded-lg uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                      <span className="h-7 inline-flex items-center gap-1.5 px-3 rounded-lg border border-red-200 bg-red-50 text-[12px] font-medium text-red-600">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                         Live
                       </span>
                     )}
                     {eventStatus === 'ended' && (
-                      <span className="h-7 inline-flex items-center px-3 bg-gray-100 border border-gray-200 text-gray-500 text-xs font-semibold rounded-lg uppercase tracking-wide">
-                        Ended
+                      <span className="h-7 inline-flex items-center px-3 rounded-lg border border-[#E5E5EA] bg-[#F5F5F7] text-[12px] font-medium text-[#6E6E73]">
+                        Event Ended
                       </span>
                     )}
                     {event.category && (
-                      <span className="h-7 inline-flex items-center px-3 bg-[#cfe467] text-[#111111] text-xs font-semibold rounded-lg uppercase tracking-wide">
+                      <span className="h-7 inline-flex items-center px-3 rounded-lg border border-[#E5E5EA] bg-white text-[12px] font-medium text-[#6E6E73]">
                         {event.category}
                       </span>
                     )}
                     {event.visibility === 'private' && (
-                      <span className="h-7 w-7 inline-flex items-center justify-center bg-[#111111] text-white rounded-lg shrink-0" title="Private Event">
-                        <Lock size={13} />
+                      <span className="h-7 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#E5E5EA] bg-[#F5F5F7] text-[12px] font-medium text-[#111111]" title="Private Event">
+                        <Lock size={12} />
+                        Private
                       </span>
                     )}
                   </div>
@@ -256,10 +265,10 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                 </div>
 
                 {event.tags && event.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mb-10">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1.5 mb-10">
                     {event.tags.map((tag: string, i: number) => (
-                      <span key={i} className="px-3 py-1.5 bg-white hover:bg-white transition-colors border border-[#E5E5EA] text-[#333333] text-xs font-semibold rounded-lg uppercase tracking-wide">
-                        {tag}
+                      <span key={i} className="text-[13px] font-medium text-[#6E6E73]">
+                        #{tag.replace(/^#/, "")}
                       </span>
                     ))}
                   </div>
@@ -303,15 +312,50 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                     <div className="flex flex-wrap gap-10 items-center">
 
                       {/* Organizer */}
-                      <div className="flex items-center gap-4 p-2 pr-6 rounded-full bg-white border border-[#E5E5EA]">
-                        <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center shrink-0 border border-[#E5E5EA]/50">
-                          <Users className="text-[#6E6E73]" size={20} />
+                      {event.organisationId ? (
+                        <Link
+                          href={`/organisations/${event.organisationId}`}
+                          className="group flex items-center gap-4 p-2 pr-6 rounded-full bg-white border border-[#E5E5EA] hover:border-[#C7C7CC] hover:bg-[#FAFAFB] transition-colors"
+                        >
+                          {event.organizerLogoUrl ? (
+                            <img
+                              src={event.organizerLogoUrl}
+                              alt={event.organizer || "Event Organizer"}
+                              className="w-12 h-12 rounded-full object-cover shrink-0 border border-[#E5E5EA] bg-white"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-full bg-[#FAFAFB] flex items-center justify-center shrink-0 border border-[#E5E5EA]">
+                              <Users className="text-[#6E6E73]" size={20} />
+                            </div>
+                          )}
+                          <div className="flex flex-col">
+                            <span className="font-bold text-[15px] text-[#111111] group-hover:underline">
+                              {event.organizer || "Campus Event Team"}
+                            </span>
+                            <span className="text-[13px] font-medium text-[#6E6E73]">Event Organizer</span>
+                          </div>
+                        </Link>
+                      ) : (
+                        <div className="flex items-center gap-4 p-2 pr-6 rounded-full bg-white border border-[#E5E5EA]">
+                          {event.organizerLogoUrl ? (
+                            <img
+                              src={event.organizerLogoUrl}
+                              alt={event.organizer || "Event Organizer"}
+                              className="w-12 h-12 rounded-full object-cover shrink-0 border border-[#E5E5EA] bg-white"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-full bg-[#FAFAFB] flex items-center justify-center shrink-0 border border-[#E5E5EA]">
+                              <Users className="text-[#6E6E73]" size={20} />
+                            </div>
+                          )}
+                          <div className="flex flex-col">
+                            <span className="font-bold text-[15px] text-[#111111]">
+                              {event.organizer || "Campus Event Team"}
+                            </span>
+                            <span className="text-[13px] font-medium text-[#6E6E73]">Event Organizer</span>
+                          </div>
                         </div>
-                        <div className="flex flex-col">
-                          <span className="font-bold text-[15px] text-[#111111]">{event.organizer || "Campus Event Team"}</span>
-                          <span className="text-[13px] font-medium text-[#6E6E73]">Event Organizer</span>
-                        </div>
-                      </div>
+                      )}
 
                       {/* Hosts */}
                       {eventHosts.map((host: any) => (
@@ -394,27 +438,24 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
 
               {/* Right Card */}
               <div id="register-card" className="w-full lg:w-[400px] shrink-0">
-                <div className="bg-white rounded-[2rem] p-6 lg:p-8 border border-[#E5E5EA] shadow-sm shadow-black/5 flex flex-col gap-6 relative overflow-hidden">
-                  {/* Subtle inner gradient for the card */}
-                  <div className="absolute inset-0 bg-gradient-to-br from-white/80 to-transparent pointer-events-none" />
+                <div className="bg-white rounded-[20px] p-6 lg:p-8 border border-[#E5E5EA] flex flex-col gap-6 relative overflow-hidden">
 
                   <div className="relative z-10">
-                    <h3 className="text-2xl font-semibold text-[#111111] mb-6 tracking-tight">Event Details</h3>
                     <div className="flex flex-col gap-6">
 
                       {/* Date & Time */}
                       {(!formattedEndDate || formattedEndDate === formattedDate) ? (
-                        <div className="flex items-center gap-4 min-h-[46px]">
+                        <div className="flex items-center gap-4 min-h-[56px]">
                           <div className="flex flex-col items-center shrink-0">
-                            <span className="text-[12px] font-bold text-[#6E6E73] uppercase leading-none">
+                            <span className="text-[13px] font-bold text-[#6E6E73] uppercase leading-none">
                               {event.date ? format(new Date(event.date + "T00:00:00"), "MMM") : format(new Date(), "MMM")}
                             </span>
-                            <span className="text-[34px] font-black text-[#111111] leading-none tracking-tighter mt-1">
+                            <span className="text-[44px] font-black text-[#111111] leading-none tracking-tighter mt-1">
                               {event.date ? format(new Date(event.date + "T00:00:00"), "dd") : format(new Date(), "dd")}
                             </span>
                           </div>
                           <div className="flex flex-col justify-center mt-1">
-                            <span className="text-[16px] font-bold text-[#111111] leading-none">
+                            <span className="text-[17px] font-bold text-[#111111] leading-none">
                               {event.date ? format(new Date(event.date + "T00:00:00"), "EEEE, yyyy") : formattedDate}
                             </span>
                             {(formattedTime || formattedEndTime) && (

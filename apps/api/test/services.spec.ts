@@ -1742,5 +1742,1120 @@ describe("API Service Layer Tests", () => {
       expect(ownerEvent.id).toBe(created.id);
     });
   });
+
+  describe("event roles, notifications, and delegated access", () => {
+    it("assigns roles to org members only, sends notifications with role & org, and enforces admin/manager/viewer permissions through routes", async () => {
+      const { app, services, ports } = container;
+
+      const orgOwnerId = "11111111-1111-4111-8111-111111111111";
+      const adminUserId = "22222222-2222-4222-8222-222222222222";
+      const managerUserId = "33333333-3333-4333-8333-333333333333";
+      const volunteerUserId = "77777777-7777-4777-8777-777777777777";
+      const viewerUserId = "44444444-4444-4444-8444-444444444444";
+      const outsiderUserId = "55555555-5555-4555-8555-555555555555";
+      const attendeeUserId = "66666666-6666-4666-8666-666666666666";
+
+      const org = await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "Robotics Club",
+        email: "robotics@college.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: adminUserId,
+        name: "Admin Member",
+        email: "admin@college.edu",
+        role: "member",
+      });
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: managerUserId,
+        name: "Manager Member",
+        email: "manager@college.edu",
+        role: "member",
+      });
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: volunteerUserId,
+        name: "Volunteer Member",
+        email: "volunteer@college.edu",
+        role: "member",
+      });
+      const viewerMember = await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: viewerUserId,
+        name: "Viewer Member",
+        email: "viewer@college.edu",
+        role: "member",
+      });
+
+      const event = await ports.eventRepo.create({
+        organisationId: org.id,
+        title: "RoboWars Finals",
+        slug: "robowars-finals",
+        description: "Annual robotics competition",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "private",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      // Host role in event_roles should not appear in management roles or grant management access
+      await ports.eventRepo.setHosts(event.id, [outsiderUserId]);
+
+      const reg = await ports.registrationRepo.create({
+        eventId: event.id,
+        userId: attendeeUserId,
+        ticketCode: "CRK-ROBO1",
+        status: "pending",
+        attended: false,
+        isTeam: false,
+      });
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "owner-token") return { userId: orgOwnerId, email: "robotics@college.edu" };
+        if (token === "admin-token") return { userId: adminUserId, email: "admin@college.edu" };
+        if (token === "manager-token") return { userId: managerUserId, email: "manager@college.edu" };
+        if (token === "volunteer-token") return { userId: volunteerUserId, email: "volunteer@college.edu" };
+        if (token === "viewer-token") return { userId: viewerUserId, email: "viewer@college.edu" };
+        if (token === "outsider-token") return { userId: outsiderUserId, email: "outsider@college.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // Reject non-org-member role assignment
+      const outsiderAssignRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: outsiderUserId, role: "manager" }),
+      });
+      expect(outsiderAssignRes.status).toBe(400);
+
+      // Reject assigning admin (only the hosting org is admin) and invalid role string
+      const adminRoleRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: adminUserId, role: "admin" }),
+      });
+      expect(adminRoleRes.status).toBe(400);
+
+      const invalidRoleRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: adminUserId, role: "host" }),
+      });
+      expect(invalidRoleRes.status).toBe(400);
+
+      // Assign manager, volunteer, viewer
+      for (const [uid, role] of [
+        [managerUserId, "manager"],
+        [volunteerUserId, "volunteer"],
+        [viewerUserId, "viewer"],
+      ] as const) {
+        const res = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+          method: "POST",
+          headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: uid, role }),
+        });
+        expect(res.status).toBe(201);
+      }
+
+      // Re-assigning viewer updates existing row instead of duplicating
+      const reassignRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        method: "POST",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: viewerUserId, role: "viewer" }),
+      });
+      expect(reassignRes.status).toBe(201);
+
+      // getEventRoles returns orgAdmin + only manager/volunteer/viewer (not host) and no duplicates
+      const rolesListRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        headers: { Authorization: "Bearer owner-token" },
+      });
+      expect(rolesListRes.status).toBe(200);
+      const rolesList = await rolesListRes.json();
+      expect(rolesList.orgAdmin).toMatchObject({
+        id: org.id,
+        name: "Robotics Club",
+        email: "robotics@college.edu",
+        role: "admin",
+      });
+      expect(rolesList.roles).toHaveLength(3);
+      expect(rolesList.roles.some((r: any) => r.role === "host" || r.role === "admin")).toBe(false);
+
+      // Notifications were created with role and organisation name
+      const managerNotifs = await services.notificationService.list({
+        userId: managerUserId,
+        role: "attendee",
+      });
+      expect(managerNotifs.items.length).toBeGreaterThanOrEqual(1);
+      expect(managerNotifs.items[0].message).toContain("Robotics Club");
+      expect(managerNotifs.items[0].message).toContain("Manager");
+      expect(managerNotifs.items[0].message).toContain("RoboWars Finals");
+
+      // /api/v1/events/managed lists assigned events for member
+      const managedRes = await app.request("/api/v1/events/managed", {
+        headers: { Authorization: "Bearer manager-token" },
+      });
+      expect(managedRes.status).toBe(200);
+      const managedBody = await managedRes.json();
+      expect(managedBody.items).toHaveLength(1);
+      expect(managedBody.items[0].id).toBe(event.id);
+      expect(managedBody.items[0].role).toBe("manager");
+      expect(managedBody.items[0].organisationName).toBe("Robotics Club");
+
+      // Outsider (who is only host, not org member / not management role) cannot access /org/events/:id
+      const outsiderGetRes = await app.request(`/api/v1/org/events/${event.id}`, {
+        headers: { Authorization: "Bearer outsider-token" },
+      });
+      expect(outsiderGetRes.status).toBe(403);
+
+      // Viewer permissions: view-only (can view event & registrations, CANNOT approve/reject/cancel, scan/confirm/toggle attendance, edit, or manage roles)
+      const viewerGetRes = await app.request(`/api/v1/org/events/${event.id}`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(viewerGetRes.status).toBe(200);
+      const viewerEvent = await viewerGetRes.json();
+      expect(viewerEvent.myRole).toBe("viewer");
+
+      const viewerRegsRes = await app.request(`/api/v1/org/events/${event.id}/registrations`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(viewerRegsRes.status).toBe(200);
+
+      const viewerApproveRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/approve`,
+        { method: "POST", headers: { Authorization: "Bearer viewer-token" } }
+      );
+      expect(viewerApproveRes.status).toBe(403);
+
+      const viewerEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer viewer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Hacked" }),
+      });
+      expect(viewerEditRes.status).toBe(403);
+
+      const viewerRolesRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(viewerRolesRes.status).toBe(403);
+
+      const viewerScanRes = await app.request(`/api/v1/org/events/${event.id}/attendance/scan`, {
+        method: "POST",
+        headers: { Authorization: "Bearer viewer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ ticketCode: "CRK-ROBO1" }),
+      });
+      expect(viewerScanRes.status).toBe(403);
+
+      const viewerConfirmRes = await app.request(`/api/v1/org/events/${event.id}/attendance/confirm`, {
+        method: "POST",
+        headers: { Authorization: "Bearer viewer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ registrationId: reg.id }),
+      });
+      expect(viewerConfirmRes.status).toBe(403);
+
+      // Volunteer permissions: can view registrations & scan/confirm attendance, CANNOT approve/reject/cancel/edit/roles
+      const volunteerRegsRes = await app.request(`/api/v1/org/events/${event.id}/registrations`, {
+        headers: { Authorization: "Bearer volunteer-token" },
+      });
+      expect(volunteerRegsRes.status).toBe(200);
+
+      const volunteerApproveRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/approve`,
+        { method: "POST", headers: { Authorization: "Bearer volunteer-token" } }
+      );
+      expect(volunteerApproveRes.status).toBe(403);
+
+      const volunteerCancelRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/cancel`,
+        { method: "POST", headers: { Authorization: "Bearer volunteer-token" } }
+      );
+      expect(volunteerCancelRes.status).toBe(403);
+
+      const volunteerScanRes = await app.request(`/api/v1/org/events/${event.id}/attendance/scan`, {
+        method: "POST",
+        headers: { Authorization: "Bearer volunteer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ ticketCode: "CRK-ROBO1" }),
+      });
+      expect(volunteerScanRes.status).toBe(200);
+
+      const volunteerConfirmRes = await app.request(`/api/v1/org/events/${event.id}/attendance/confirm`, {
+        method: "POST",
+        headers: { Authorization: "Bearer volunteer-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ registrationId: reg.id }),
+      });
+      expect(volunteerConfirmRes.status).toBe(200);
+
+      // Manager permissions: can approve registration, CANNOT edit event or manage roles
+      const managerApproveRes = await app.request(
+        `/api/v1/org/events/${event.id}/registrations/${reg.id}/approve`,
+        { method: "POST", headers: { Authorization: "Bearer manager-token" } }
+      );
+      expect(managerApproveRes.status).toBe(200);
+
+      const managerEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer manager-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Manager Hack" }),
+      });
+      expect(managerEditRes.status).toBe(403);
+
+      const managerRolesRes = await app.request(`/api/v1/org/events/${event.id}/roles`, {
+        headers: { Authorization: "Bearer manager-token" },
+      });
+      expect(managerRolesRes.status).toBe(403);
+
+      // Org owner (sole Admin) can edit event and view roles
+      const ownerEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer owner-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "RoboWars Grand Finals" }),
+      });
+      expect(ownerEditRes.status).toBe(200);
+      expect((await ownerEditRes.json()).title).toBe("RoboWars Grand Finals");
+
+      // Unassigned member cannot access org members or edit
+      const unassignedMemberEditRes = await app.request(`/api/v1/events/${event.id}`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer admin-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Unauthorized Edit" }),
+      });
+      expect(unassignedMemberEditRes.status).toBe(403);
+
+      const adminOrgMembersRes = await app.request("/api/v1/org/members", {
+        headers: { Authorization: "Bearer admin-token" },
+      });
+      expect(adminOrgMembersRes.status).toBe(403);
+
+      // Removing a member from the org immediately revokes their event access & removes from /managed
+      await ports.memberRepo.delete(viewerMember.id);
+      const removedViewerRes = await app.request(`/api/v1/org/events/${event.id}`, {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect(removedViewerRes.status).toBe(403);
+
+      const removedViewerManagedRes = await app.request("/api/v1/events/managed", {
+        headers: { Authorization: "Bearer viewer-token" },
+      });
+      expect((await removedViewerManagedRes.json()).items).toHaveLength(0);
+    });
+
+    it("removes event roles in an organisation when a user unjoins or is removed as a member", async () => {
+      const { app, ports } = container;
+
+      const orgOwnerId = "aaaa1111-1111-4111-8111-111111111111";
+      const otherOrgOwnerId = "bbbb2222-2222-4222-8222-222222222222";
+      const leavingUserId = "cccc3333-3333-4333-8333-333333333333";
+      const removedUserId = "dddd4444-4444-4444-8444-444444444444";
+
+      const org = await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "Design Guild",
+        email: "design@college.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      const otherOrg = await ports.orgRepo.create({
+        ownerId: otherOrgOwnerId,
+        name: "Photo Guild",
+        email: "photo@college.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: leavingUserId,
+        name: "Leaving Member",
+        email: "leaving@college.edu",
+        role: "member",
+      });
+      await ports.memberRepo.create({
+        organisationId: otherOrg.id,
+        userId: leavingUserId,
+        name: "Leaving Member",
+        email: "leaving@college.edu",
+        role: "member",
+      });
+      const removedMember = await ports.memberRepo.create({
+        organisationId: org.id,
+        userId: removedUserId,
+        name: "Removed Member",
+        email: "removed@college.edu",
+        role: "member",
+      });
+
+      const orgEvent = await ports.eventRepo.create({
+        organisationId: org.id,
+        title: "Design Sprint",
+        slug: "design-sprint",
+        description: "Sprint",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      const otherEvent = await ports.eventRepo.create({
+        organisationId: otherOrg.id,
+        title: "Photo Walk",
+        slug: "photo-walk",
+        description: "Walk",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      await ports.eventRepo.assignRole(orgEvent.id, leavingUserId, "manager");
+      await ports.eventRepo.assignRole(orgEvent.id, removedUserId, "volunteer");
+      await ports.eventRepo.assignRole(otherEvent.id, leavingUserId, "viewer");
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "owner-token") return { userId: orgOwnerId, email: "design@college.edu" };
+        if (token === "leaving-token") return { userId: leavingUserId, email: "leaving@college.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // User unjoins the organisation -> their event role in that org is removed, other org intact
+      const leaveRes = await app.request(`/api/v1/communities/${org.id}/join`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer leaving-token" },
+      });
+      expect(leaveRes.status).toBe(200);
+
+      const orgRolesAfterLeave = await ports.eventRepo.findRoles(orgEvent.id);
+      expect(orgRolesAfterLeave.some((r) => r.userId === leavingUserId)).toBe(false);
+      expect(orgRolesAfterLeave.some((r) => r.userId === removedUserId)).toBe(true);
+
+      const otherRolesAfterLeave = await ports.eventRepo.findRoles(otherEvent.id);
+      expect(otherRolesAfterLeave.some((r) => r.userId === leavingUserId)).toBe(true);
+
+      // Owner removes member -> their event role in that org is also removed
+      const removeRes = await app.request(`/api/v1/org/members/${removedMember.id}`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer owner-token" },
+      });
+      expect(removeRes.status).toBe(200);
+
+      const orgRolesAfterRemove = await ports.eventRepo.findRoles(orgEvent.id);
+      expect(orgRolesAfterRemove).toHaveLength(0);
+    });
+  });
+
+  describe("organisation about", () => {
+    it("gets and updates organisation about fields, validates image key prefixes, and restricts access to approved orgs", async () => {
+      const { app, ports } = container;
+
+      const orgOwnerId = "88888888-8888-4888-8888-888888888888";
+      const memberId = "99999999-9999-4999-8999-999999999999";
+
+      await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "TinkerHub Campus",
+        email: "tinkerhub@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "about-org-token") return { userId: orgOwnerId, email: "tinkerhub@campus.edu" };
+        if (token === "about-member-token") return { userId: memberId, email: "student@campus.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // Non-org user is forbidden
+      const forbiddenRes = await app.request("/api/v1/org/about", {
+        headers: { Authorization: "Bearer about-member-token" },
+      });
+      expect(forbiddenRes.status).toBe(403);
+
+      // Org fetches initial about
+      const getRes = await app.request("/api/v1/org/about", {
+        headers: { Authorization: "Bearer about-org-token" },
+      });
+      expect(getRes.status).toBe(200);
+      const initial = await getRes.json();
+      expect(initial.about.name).toBe("TinkerHub Campus");
+
+      // Rejects invalid storage key prefix
+      const badKeyRes = await app.request("/api/v1/org/about", {
+        method: "PUT",
+        headers: { Authorization: "Bearer about-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ logoKey: "orgs/other-org/logo.png" }),
+      });
+      expect(badKeyRes.status).toBe(400);
+
+      // Updates all about fields including media keys
+      const putRes = await app.request("/api/v1/org/about", {
+        method: "PUT",
+        headers: { Authorization: "Bearer about-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "TinkerHub CET",
+          category: "Tech",
+          tagline: "Peer-to-peer tech learning community",
+          description: "Hands-on workshops, hackathons, and study jams.",
+          logoKey: `orgs/${orgOwnerId}/logo.png`,
+          bannerKey: `orgs/${orgOwnerId}/banner.jpg`,
+          contactEmail: "hello@tinkerhub.org",
+          phone: "+91 9876543210",
+          website: "https://tinkerhub.org",
+          location: "CET Campus, Trivandrum",
+          instagramUrl: "https://instagram.com/tinkerhub",
+          linkedinUrl: "https://linkedin.com/company/tinkerhub",
+          facebookUrl: "https://facebook.com/tinkerhub",
+          youtubeUrl: "https://youtube.com/@tinkerhub",
+          githubUrl: "https://github.com/tinkerhub",
+          mission: "Empower students to learn by building.",
+          vision: "A thriving maker culture on every campus.",
+        }),
+      });
+      expect(putRes.status).toBe(200);
+      const updated = await putRes.json();
+      expect(updated.about.name).toBe("TinkerHub CET");
+      expect(updated.about.category).toBe("Tech");
+      expect(updated.about.logoUrl).toContain(`orgs/${orgOwnerId}/logo.png`);
+      expect(updated.about.bannerUrl).toContain(`orgs/${orgOwnerId}/banner.jpg`);
+      expect(updated.about.instagramUrl).toBe("https://instagram.com/tinkerhub");
+      expect(updated.about.mission).toBe("Empower students to learn by building.");
+    });
+  });
+
+  describe("organisation member invites", () => {
+    it("looks up user by CKL ID or email, sends invite notification, prevents duplicates/unauthorized accept, and adds member on accept", async () => {
+      const { app, ports } = container;
+
+      const orgOwnerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      const aliceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+      const bobId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+      await ports.orgRepo.create({
+        ownerId: orgOwnerId,
+        name: "IEDC Tech Club",
+        email: "iedc@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      await ports.profileRepo.create({
+        userId: aliceId,
+        email: "alice@campus.edu",
+        fullName: "Alice Johnson",
+        cklId: "CKL-9102",
+        college: "CET",
+        branch: "CSE",
+        isProfileCompleted: true,
+      });
+
+      await ports.profileRepo.create({
+        userId: bobId,
+        email: "bob@campus.edu",
+        fullName: "Bob Kumar",
+        cklId: "CKL-9103",
+        college: "CET",
+        branch: "ECE",
+        isProfileCompleted: true,
+      });
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "invite-org-token") return { userId: orgOwnerId, email: "iedc@campus.edu" };
+        if (token === "alice-token") return { userId: aliceId, email: "alice@campus.edu" };
+        if (token === "bob-token") return { userId: bobId, email: "bob@campus.edu" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      // Lookup by CKL ID
+      const lookupRes = await app.request("/api/v1/org/members/lookup?identifier=CKL-9102", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect(lookupRes.status).toBe(200);
+      const lookupJson = await lookupRes.json();
+      expect(lookupJson.found).toBe(true);
+      expect(lookupJson.candidate.name).toBe("Alice Johnson");
+      expect(lookupJson.candidate.cklId).toBe("CKL-9102");
+
+      // Lookup by Email
+      const emailLookupRes = await app.request("/api/v1/org/members/lookup?identifier=bob@campus.edu", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect((await emailLookupRes.json()).candidate.userId).toBe(bobId);
+
+      // Invite Alice by CKL ID
+      const inviteRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "CKL-9102", role: "lead", department: "CSE" }),
+      });
+      expect(inviteRes.status).toBe(201);
+      const { invite } = await inviteRes.json();
+      expect(invite.userId).toBe(aliceId);
+      expect(invite.role).toBe("lead");
+      expect(invite.status).toBe("pending");
+
+      // Duplicate pending invite is rejected
+      const dupRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "CKL-9102", role: "member" }),
+      });
+      expect(dupRes.status).toBe(409);
+
+      // Alice sees the org_invite notification in Invites filter
+      const notifRes = await app.request("/api/v1/notifications?filter=invites", {
+        headers: { Authorization: "Bearer alice-token" },
+      });
+      expect(notifRes.status).toBe(200);
+      const notifList = await notifRes.json();
+      expect(notifList.items).toHaveLength(1);
+      expect(notifList.items[0].type).toBe("org_invite");
+      expect(notifList.items[0].orgId).toBe(orgOwnerId);
+      expect(notifList.items[0].orgName).toBe("IEDC Tech Club");
+      expect(notifList.items[0].inviteId).toBe(invite.id);
+
+      // Bob cannot accept Alice's invite
+      const wrongUserAccept = await app.request(`/api/v1/org/invites/${invite.id}/accept`, {
+        method: "POST",
+        headers: { Authorization: "Bearer bob-token" },
+      });
+      expect(wrongUserAccept.status).toBe(403);
+
+      // Alice accepts invite and joins organisation
+      const acceptRes = await app.request(`/api/v1/org/invites/${invite.id}/accept`, {
+        method: "POST",
+        headers: { Authorization: "Bearer alice-token" },
+      });
+      expect(acceptRes.status).toBe(200);
+      const acceptData = await acceptRes.json();
+      expect(acceptData.success).toBe(true);
+      expect(acceptData.orgId).toBe(orgOwnerId);
+
+      // Alice now appears in org members list
+      const membersRes = await app.request("/api/v1/org/members", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      const membersJson = await membersRes.json();
+      expect(membersJson.items).toHaveLength(1);
+      expect(membersJson.items[0].userId).toBe(aliceId);
+      expect(membersJson.items[0].role).toBe("lead");
+      expect(membersJson.items[0].cklId).toBe("CKL-9102");
+
+      // Invite Bob, then Bob rejects
+      const inviteBobRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "bob@campus.edu", role: "member" }),
+      });
+      expect(inviteBobRes.status).toBe(201);
+      const bobInvite = (await inviteBobRes.json()).invite;
+
+      const declineRes = await app.request(`/api/v1/org/invites/${bobInvite.id}/decline`, {
+        method: "POST",
+        headers: { Authorization: "Bearer bob-token" },
+      });
+      expect(declineRes.status).toBe(200);
+
+      // Bob did not join members list
+      const membersAfterDecline = await (
+        await app.request("/api/v1/org/members", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(membersAfterDecline.items).toHaveLength(1);
+
+      // Invite list includes declined (rejected) and excludes accepted (approved)
+      const invitesListRes = await app.request("/api/v1/org/members/invites", {
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect(invitesListRes.status).toBe(200);
+      const invitesListJson = await invitesListRes.json();
+      expect(invitesListJson.items).toHaveLength(1);
+      expect(invitesListJson.items[0].id).toBe(bobInvite.id);
+      expect(invitesListJson.items[0].status).toBe("rejected");
+
+      // Re-invite Bob after declining, then Bob accepts -> Bob is removed from declined list
+      const reinviteBobRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: { Authorization: "Bearer invite-org-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: "bob@campus.edu", role: "co-lead" }),
+      });
+      expect(reinviteBobRes.status).toBe(201);
+      const bobSecondInvite = (await reinviteBobRes.json()).invite;
+
+      const bobAcceptRes = await app.request(`/api/v1/org/invites/${bobSecondInvite.id}/accept`, {
+        method: "POST",
+        headers: { Authorization: "Bearer bob-token" },
+      });
+      expect(bobAcceptRes.status).toBe(200);
+
+      const invitesAfterAccept = await (
+        await app.request("/api/v1/org/members/invites", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(invitesAfterAccept.items).toHaveLength(0);
+
+      const membersAfterReinviteAccept = await (
+        await app.request("/api/v1/org/members", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(membersAfterReinviteAccept.items).toHaveLength(2);
+
+      // Removing a member removes them from org and sends an important notification
+      const bobMemberRecord = membersAfterReinviteAccept.items.find((m: any) => m.userId === bobId);
+      expect(bobMemberRecord).toBeDefined();
+
+      const removeBobRes = await app.request(`/api/v1/org/members/${bobMemberRecord.id}`, {
+        method: "DELETE",
+        headers: { Authorization: "Bearer invite-org-token" },
+      });
+      expect(removeBobRes.status).toBe(200);
+
+      const membersAfterRemove = await (
+        await app.request("/api/v1/org/members", {
+          headers: { Authorization: "Bearer invite-org-token" },
+        })
+      ).json();
+      expect(membersAfterRemove.items).toHaveLength(1);
+
+      const bobNotifications = await (
+        await app.request("/api/v1/notifications?filter=all", {
+          headers: { Authorization: "Bearer bob-token" },
+        })
+      ).json();
+      const removedNotif = bobNotifications.items.find((n: any) => n.title === "Removed from Organisation");
+      expect(removedNotif).toBeDefined();
+      expect(removedNotif.message).toContain("IEDC Tech Club");
+    });
+
+    it("marks older org_invite notifications for the same organisation as read when a new invite is sent without affecting other organisations", async () => {
+      const { app, ports } = container;
+      const bobId = "55555555-5555-4555-8555-555555555511";
+      const inviteOrgOwnerId = "55555555-5555-4555-8555-555555555512";
+      const otherOrgOwnerId = "55555555-5555-4555-8555-555555555513";
+
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === "bob-dupe-token") return { userId: bobId, email: "bob-dupe@example.com" };
+        if (token === "invite-org2-token") return { userId: inviteOrgOwnerId, email: "invite-org2@example.com" };
+        return originalVerify.call(ports.authProvider, token);
+      };
+
+      await ports.profileRepo.create({
+        userId: bobId,
+        fullName: "Bob Dupe",
+        email: "bob-dupe@example.com",
+        cklId: "CKL-DUPE01",
+      });
+      await ports.profileRepo.create({
+        userId: inviteOrgOwnerId,
+        fullName: "Invite Org Owner",
+        email: "invite-org2@example.com",
+      });
+
+      const alphaOrg = await ports.orgRepo.create({
+        ownerId: inviteOrgOwnerId,
+        name: "Alpha Org",
+        email: "invite-org2@example.com",
+        status: "approved",
+        isOtpVerified: true,
+      });
+      const betaOrg = await ports.orgRepo.create({
+        ownerId: otherOrgOwnerId,
+        name: "Beta Org",
+        email: "other-org@example.com",
+        status: "approved",
+        isOtpVerified: true,
+      });
+
+      // Seed an old unread org_invite for Alpha Org and an unread org_invite for Beta Org
+      const oldAlphaNotif = await ports.notificationRepo.create({
+        userId: bobId,
+        type: "org_invite",
+        title: "Invite to join Alpha Org",
+        message: "Alpha Org invited you to join as member.",
+        isRead: false,
+        orgId: alphaOrg.id,
+        inviteId: "55555555-5555-4555-8555-555555555599",
+        inviteStatus: "pending",
+      });
+      const betaNotif = await ports.notificationRepo.create({
+        userId: bobId,
+        type: "org_invite",
+        title: "Invite to join Beta Org",
+        message: "Beta Org invited you to join as member.",
+        isRead: false,
+        orgId: betaOrg.id,
+        inviteId: "55555555-5555-4555-8555-555555555598",
+        inviteStatus: "pending",
+      });
+
+      // Alpha Org sends a new invite
+      const inviteRes = await app.request("/api/v1/org/members/invite", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer invite-org2-token",
+        },
+        body: JSON.stringify({ identifier: "CKL-DUPE01", role: "member" }),
+      });
+      expect(inviteRes.status).toBe(201);
+
+      const listRes = await app.request("/api/v1/notifications?filter=invites", {
+        headers: { Authorization: "Bearer bob-dupe-token" },
+      });
+      expect(listRes.status).toBe(200);
+      const listBody = await listRes.json();
+
+      const oldAlphaAfter = listBody.items.find((n: any) => n.id === oldAlphaNotif.id);
+      const betaAfter = listBody.items.find((n: any) => n.id === betaNotif.id);
+      const newAlphaAfter = listBody.items.find(
+        (n: any) => n.orgId === alphaOrg.id && n.id !== oldAlphaNotif.id
+      );
+
+      expect(oldAlphaAfter?.isRead).toBe(true);
+      expect(newAlphaAfter?.isRead).toBe(false);
+      expect(betaAfter?.isRead).toBe(false);
+    });
+  });
+
+  describe("public communities", () => {
+    it("lists approved organisations publicly with search, category, and sort filters", async () => {
+      const { app, ports } = container;
+
+      await ports.orgRepo.create({
+        ownerId: "66666666-6666-4666-8666-666666666601",
+        name: "Robotics Society",
+        email: "robotics@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+        cklVerified: true,
+        category: "Tech",
+        tagline: "Build autonomous bots",
+      });
+      await ports.orgRepo.create({
+        ownerId: "66666666-6666-4666-8666-666666666602",
+        name: "Drama Club",
+        email: "drama@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+        cklVerified: false,
+        category: "Cultural",
+        tagline: "Stage and theatre arts",
+      });
+      await ports.orgRepo.create({
+        ownerId: "66666666-6666-4666-8666-666666666603",
+        name: "Pending Club",
+        email: "pending@campus.edu",
+        status: "pending",
+        isOtpVerified: false,
+        category: "Tech",
+      });
+
+      const allRes = await app.request("/api/v1/communities?sort=alphabetical");
+      expect(allRes.status).toBe(200);
+      const allJson = await allRes.json();
+      expect(allJson.items.some((c: any) => c.name === "Pending Club")).toBe(false);
+      expect(allJson.items.some((c: any) => c.name === "Robotics Society" && c.cklVerified === true)).toBe(true);
+
+      const techRes = await app.request("/api/v1/communities?category=Tech&search=bots");
+      expect(techRes.status).toBe(200);
+      const techJson = await techRes.json();
+      expect(techJson.items).toHaveLength(1);
+      expect(techJson.items[0].name).toBe("Robotics Society");
+
+      const verifiedRes = await app.request("/api/v1/communities?verifiedFilter=verified");
+      expect(verifiedRes.status).toBe(200);
+      const verifiedJson = await verifiedRes.json();
+      expect(verifiedJson.items.every((c: any) => c.cklVerified === true)).toBe(true);
+      expect(verifiedJson.items.some((c: any) => c.name === "Robotics Society")).toBe(true);
+      expect(verifiedJson.items.some((c: any) => c.name === "Drama Club")).toBe(false);
+
+      const independentRes = await app.request("/api/v1/communities?verifiedFilter=independent");
+      expect(independentRes.status).toBe(200);
+      const independentJson = await independentRes.json();
+      expect(independentJson.items.every((c: any) => c.cklVerified === false)).toBe(true);
+      expect(independentJson.items.some((c: any) => c.name === "Drama Club")).toBe(true);
+      expect(independentJson.items.some((c: any) => c.name === "Robotics Society")).toBe(false);
+    });
+  });
+
+  describe("community settings, visibility, discovery, join requests, roles & danger zone", () => {
+    it("enforces visibility, hiddenFromDiscovery, joining methods, join requests, roles, disabling, and permanent deletion", async () => {
+      const { app, ports } = container;
+      const orgId = "88888888-8888-4888-8888-888888888801";
+      const userAId = "88888888-8888-4888-8888-888888888802";
+      const userBId = "88888888-8888-4888-8888-888888888803";
+
+      await ports.orgRepo.create({
+        ownerId: orgId,
+        name: "AI Builders Club",
+        email: "ai@campus.edu",
+        status: "approved",
+        isOtpVerified: true,
+        category: "Tech",
+        tagline: "Practical AI builders",
+      });
+
+      await ports.eventRepo.create({
+        organisationId: orgId,
+        title: "AI Demo Day",
+        slug: "ai-demo-day",
+        description: "Showcase AI projects",
+        startDate: new Date(Date.now() + 86400000),
+        status: "published",
+        visibility: "public",
+        isFeatured: false,
+        isPaid: false,
+        isTeamEvent: false,
+      });
+
+      await ports.profileRepo.create({
+        userId: userAId,
+        email: "alice@campus.edu",
+        fullName: "Alice",
+        isProfileCompleted: true,
+      });
+      await ports.profileRepo.create({
+        userId: userBId,
+        email: "bob@campus.edu",
+        fullName: "Bob",
+        isProfileCompleted: true,
+      });
+
+      const orgToken = "settings-org-token";
+      const userAToken = "settings-usera-token";
+      const userBToken = "settings-userb-token";
+      const originalVerify = ports.authProvider.verifyToken;
+      ports.authProvider.verifyToken = async (token: string) => {
+        if (token === orgToken) return { userId: orgId, email: "ai@campus.edu" };
+        if (token === userAToken) return { userId: userAId, email: "alice@campus.edu" };
+        if (token === userBToken) return { userId: userBId, email: "bob@campus.edu" };
+        return originalVerify(token);
+      };
+
+      try {
+        // 1. Non-org user cannot access org settings
+        const forbiddenRes = await app.request("/api/v1/org/settings", {
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(forbiddenRes.status).toBe(403);
+
+        // 2. Private community STILL appears in discovery when hiddenFromDiscovery=false,
+        //    but hides internal events/announcements from non-members
+        const privateUpdateRes = await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ visibility: "private", hiddenFromDiscovery: false }),
+        });
+        expect(privateUpdateRes.status).toBe(200);
+        expect((await privateUpdateRes.json()).settings.visibility).toBe("private");
+
+        const discoveryPrivate = await (await app.request("/api/v1/communities")).json();
+        const foundPrivate = discoveryPrivate.items.find((c: any) => c.id === orgId);
+        expect(foundPrivate).toBeDefined();
+        expect(foundPrivate.visibility).toBe("private");
+
+        const nonMemberDetail = await (
+          await app.request(`/api/v1/communities/${orgId}`, {
+            headers: { Authorization: `Bearer ${userAToken}` },
+          })
+        ).json();
+        expect(nonMemberDetail.community.name).toBe("AI Builders Club");
+        expect(nonMemberDetail.community.visibility).toBe("private");
+        expect(nonMemberDetail.events).toHaveLength(0);
+
+        // 3. Hidden from Discovery hides community from discovery without changing visibility
+        const hideRes = await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ hiddenFromDiscovery: true }),
+        });
+        expect(hideRes.status).toBe(200);
+        const hiddenSettings = (await hideRes.json()).settings;
+        expect(hiddenSettings.visibility).toBe("private");
+        expect(hiddenSettings.hiddenFromDiscovery).toBe(true);
+
+        const discoveryHidden = await (await app.request("/api/v1/communities")).json();
+        expect(discoveryHidden.items.some((c: any) => c.id === orgId)).toBe(false);
+
+        // Direct URL still works for hidden community
+        const directRes = await app.request(`/api/v1/communities/${orgId}`);
+        expect(directRes.status).toBe(200);
+
+        // 4. Create custom role, set as defaultRole, and test Request-to-Join (manual approval)
+        const createRoleRes = await app.request("/api/v1/org/roles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({
+            name: "Contributor",
+            description: "Active community contributor",
+            color: "#0EA5E9",
+            permissions: ["events.view", "announcements.view"],
+          }),
+        });
+        expect(createRoleRes.status).toBe(201);
+        const contributorRole = (await createRoleRes.json()).role;
+
+        await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({
+            joiningMethod: "request",
+            joinRequestsEnabled: true,
+            joinRequestApprovalMode: "manual",
+            defaultRole: contributorRole.slug,
+          }),
+        });
+
+        // User A submits join request -> pending
+        const reqJoinRes = await app.request(`/api/v1/communities/${orgId}/join`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(reqJoinRes.status).toBe(200);
+        const reqJoinJson = await reqJoinRes.json();
+        expect(reqJoinJson.joined).toBe(false);
+        expect(reqJoinJson.requestStatus).toBe("pending");
+
+        // Duplicate pending request is rejected
+        const dupReqRes = await app.request(`/api/v1/communities/${orgId}/join`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(dupReqRes.status).toBe(409);
+
+        // Admin lists and approves User A's request -> assigns Contributor role
+        const listReqJson = await (
+          await app.request("/api/v1/org/join-requests?status=pending", {
+            headers: { Authorization: `Bearer ${orgToken}` },
+          })
+        ).json();
+        expect(listReqJson.items).toHaveLength(1);
+        const reqId = listReqJson.items[0].id;
+
+        const approveRes = await app.request(`/api/v1/org/join-requests/${reqId}/approve`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(approveRes.status).toBe(200);
+        expect((await approveRes.json()).request.status).toBe("approved");
+
+        // Approved member can now see internal private events!
+        const memberDetail = await (
+          await app.request(`/api/v1/communities/${orgId}`, {
+            headers: { Authorization: `Bearer ${userAToken}` },
+          })
+        ).json();
+        expect(memberDetail.community.isMember).toBe(true);
+        expect(memberDetail.community.membershipRole).toBe(contributorRole.slug);
+        expect(memberDetail.events).toHaveLength(1);
+
+        // 5. Cannot delete role assigned to a member
+        const deleteAssignedRoleRes = await app.request(`/api/v1/org/roles/${contributorRole.id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(deleteAssignedRoleRes.status).toBe(400);
+
+        // 6. Auto-approve mode grants immediate membership to User B
+        await app.request("/api/v1/org/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ joinRequestApprovalMode: "auto" }),
+        });
+        const autoJoinRes = await app.request(`/api/v1/communities/${orgId}/join`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${userBToken}` },
+        });
+        expect(autoJoinRes.status).toBe(200);
+        const autoJoinJson = await autoJoinRes.json();
+        expect(autoJoinJson.joined).toBe(true);
+        expect(autoJoinJson.requestStatus).toBe("approved");
+
+        // 7. Disable community keeps it discoverable/readable, blocks joining; then reactivate
+        const disableRes = await app.request("/api/v1/org/disable", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(disableRes.status).toBe(200);
+        expect((await disableRes.json()).isDisabled).toBe(true);
+
+        const disabledDetailRes = await app.request(`/api/v1/communities/${orgId}`, {
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(disabledDetailRes.status).toBe(200);
+
+        const enableRes = await app.request("/api/v1/org/enable", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(enableRes.status).toBe(200);
+        expect((await enableRes.json()).isDisabled).toBe(false);
+
+        // 7b. Archive community hides it from discovery and blocks all access, then unarchive
+        const archiveRes = await app.request("/api/v1/org/archive", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(archiveRes.status).toBe(200);
+        expect((await archiveRes.json()).isArchived).toBe(true);
+
+        const archivedDetailRes = await app.request(`/api/v1/communities/${orgId}`, {
+          headers: { Authorization: `Bearer ${userAToken}` },
+        });
+        expect(archivedDetailRes.status).toBe(403);
+
+        const unarchiveRes = await app.request("/api/v1/org/unarchive", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${orgToken}` },
+        });
+        expect(unarchiveRes.status).toBe(200);
+        expect((await unarchiveRes.json()).isArchived).toBe(false);
+
+        // 8. Activity logs recorded actions
+        const logsJson = await (
+          await app.request("/api/v1/org/activity-logs?limit=20", {
+            headers: { Authorization: `Bearer ${orgToken}` },
+          })
+        ).json();
+        expect(logsJson.items.some((l: any) => l.action === "join_request.approved")).toBe(true);
+        expect(logsJson.items.some((l: any) => l.action === "community.disabled")).toBe(true);
+        expect(logsJson.items.some((l: any) => l.action === "community.archived")).toBe(true);
+
+        // 9. Permanent delete requires exact "delete [community name]"
+        const badDelete = await app.request("/api/v1/org/community", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ confirmText: "AI Builders Club" }),
+        });
+        expect(badDelete.status).toBe(400);
+
+        const okDelete = await app.request("/api/v1/org/community", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${orgToken}` },
+          body: JSON.stringify({ confirmText: "delete AI Builders Club" }),
+        });
+        expect(okDelete.status).toBe(200);
+        expect(await ports.orgRepo.findById(orgId)).toBeNull();
+      } finally {
+        ports.authProvider.verifyToken = originalVerify;
+      }
+    });
+  });
 });
 

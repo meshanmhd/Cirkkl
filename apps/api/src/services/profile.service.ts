@@ -58,7 +58,17 @@ export class ProfileService {
         academicYear: profile.academicYear,
         phoneNumber: profile.phoneNumber,
         gender: profile.gender,
+        dateOfBirth: profile.dateOfBirth ?? null,
+        country: profile.country ?? null,
+        state: profile.state ?? null,
+        city: profile.city ?? null,
+        pincode: profile.pincode ?? null,
+        admissionYear: profile.admissionYear ?? null,
+        graduationYear: profile.graduationYear ?? null,
+        alternateEmail: profile.alternateEmail ?? null,
+        whatsapp: profile.whatsapp ?? null,
         avatarUrl: profile.avatarUrl,
+        bannerUrl: profile.bannerUrl ?? null,
         isProfileCompleted: profile.isProfileCompleted,
         linkedinUrl: profile.linkedinUrl,
         githubUrl: profile.githubUrl,
@@ -99,6 +109,14 @@ export class ProfileService {
 
     const cklIdToSave = existing.cklId || (await this.generateUniqueCklId());
 
+    let bannerUrlToSave = input.bannerUrl !== undefined ? input.bannerUrl : existing.bannerUrl;
+    if (input.bannerKey) {
+      if (!String(input.bannerKey).startsWith(`profiles/${caller.userId}/`)) {
+        throw badRequest(`Banner key must start with profiles/${caller.userId}/`);
+      }
+      bannerUrlToSave = await this.storageProvider.getPublicUrl(input.bannerKey);
+    }
+
     const updated = await this.profileRepo.update(caller.userId, {
       email: existing.email || caller.email || "",
       cklId: cklIdToSave,
@@ -108,6 +126,16 @@ export class ProfileService {
       academicYear: input.academicYear,
       phoneNumber: input.phoneNumber,
       gender: input.gender,
+      dateOfBirth: input.dateOfBirth,
+      country: input.country,
+      state: input.state,
+      city: input.city,
+      pincode: input.pincode,
+      admissionYear: input.admissionYear,
+      graduationYear: input.graduationYear,
+      alternateEmail: input.alternateEmail,
+      whatsapp: input.whatsapp,
+      bannerUrl: bannerUrlToSave,
       linkedinUrl: input.linkedinUrl,
       githubUrl: input.githubUrl,
       bio: input.bio,
@@ -126,7 +154,17 @@ export class ProfileService {
         academicYear: updated.academicYear,
         phoneNumber: updated.phoneNumber,
         gender: updated.gender,
+        dateOfBirth: updated.dateOfBirth ?? null,
+        country: updated.country ?? null,
+        state: updated.state ?? null,
+        city: updated.city ?? null,
+        pincode: updated.pincode ?? null,
+        admissionYear: updated.admissionYear ?? null,
+        graduationYear: updated.graduationYear ?? null,
+        alternateEmail: updated.alternateEmail ?? null,
+        whatsapp: updated.whatsapp ?? null,
         avatarUrl: updated.avatarUrl,
+        bannerUrl: updated.bannerUrl ?? null,
         isProfileCompleted: updated.isProfileCompleted,
         linkedinUrl: updated.linkedinUrl,
         githubUrl: updated.githubUrl,

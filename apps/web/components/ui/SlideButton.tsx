@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import { DotQRCode } from "./DotQRCode";
 import { registerForEvent } from '@/app/actions/registration';
 import { api, getErrorMessage } from "@/lib/api";
+import { IMAGE_ACCEPT, IMAGE_PRESETS, uploadImageAsset, validateImageFile } from "@/lib/image-upload";
 
 type CustomField = {
   id?: string;
@@ -148,7 +149,7 @@ function SlideButtonBase({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-[56px] rounded-[14px] flex items-center overflow-hidden touch-none select-none border ${externalCompleted ? 'border-[#E5E5EA] bg-[#F6F7F0]' :
+      className={`relative w-full h-[56px] rounded-[14px] flex items-center overflow-hidden touch-none select-none border ${externalCompleted ? 'border-[#E5E5EA] bg-white' :
         disabled ? 'bg-[#F5F5F7] border-[#E5E5EA] opacity-60' : 'bg-[#111111] border-black/5'
         }`}
     >
@@ -184,26 +185,65 @@ function SlideButtonBase({
       {externalCompleted && (() => {
         const isAttended = successMessage === 'Thank you for attending' || successMessage === 'Thankyou for attending';
         const isPending = successMessage?.includes('Pending');
+        const isRejected = successMessage === 'Rejected';
         const cfg = isAttended
-          ? { bg: 'bg-[#F6F7F0]', iconBg: 'bg-[#cfe467]/40', iconColor: 'text-[#4a6000]', Icon: PartyPopper, label: 'Thank you for attending', sub: 'See you at the next one!' }
+          ? {
+              bg: 'bg-white',
+              iconClass: 'text-[#111111]',
+              iconStyle: { background: 'linear-gradient(135deg, #cfe467 0%, #c8de58 100%)' },
+              Icon: PartyPopper,
+              label: 'Thank you for attending',
+              sub: 'See you at the next one!',
+              dotClass: 'bg-[#cfe467]',
+            }
           : isPending
-            ? { bg: 'bg-amber-50', iconBg: 'bg-amber-100', iconColor: 'text-amber-600', Icon: Clock, label: successMessage!, sub: "We'll notify you once confirmed." }
-            : successMessage === 'Rejected'
-              ? { bg: 'bg-red-50', iconBg: 'bg-red-100', iconColor: 'text-red-600', Icon: X, label: 'Rejected', sub: "Your registration was declined." }
-              : { bg: 'bg-[#F6F7F0]', iconBg: 'bg-[#cfe467]/40', iconColor: 'text-[#4a6000]', Icon: Check, label: 'Registered', sub: "We're glad you're part of this!" };
+            ? {
+                bg: 'bg-white',
+                iconClass: 'bg-amber-50 border border-amber-200/80 text-amber-600',
+                iconStyle: undefined,
+                Icon: Clock,
+                label: successMessage!,
+                sub: "We'll notify you once confirmed.",
+                dotClass: 'bg-amber-500',
+              }
+            : isRejected
+              ? {
+                  bg: 'bg-white',
+                  iconClass: 'bg-red-50 border border-red-200/80 text-red-600',
+                  iconStyle: undefined,
+                  Icon: X,
+                  label: 'Rejected',
+                  sub: 'Your registration was declined.',
+                  dotClass: 'bg-red-500',
+                }
+              : {
+                  bg: 'bg-white',
+                  iconClass: 'text-[#111111]',
+                  iconStyle: { background: 'linear-gradient(135deg, #cfe467 0%, #c8de58 100%)' },
+                  Icon: Check,
+                  label: 'Registered',
+                  sub: "We're glad you're part of this!",
+                  dotClass: 'bg-[#cfe467]',
+                };
         return (
-          <div className={`absolute inset-0 flex items-center px-3 gap-2.5 z-40 animate-fade-in rounded-[14px] ${cfg.bg}`}>
-            <div className={`w-8 h-8 rounded-[10px] ${cfg.iconBg} flex items-center justify-center shrink-0`}>
-              <cfg.Icon size={16} className={cfg.iconColor} strokeWidth={1.5} />
+          <div className={`absolute inset-0 flex items-center justify-between px-3 gap-2.5 z-40 animate-fade-in rounded-[14px] ${cfg.bg}`}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 ${cfg.iconClass}`}
+                style={cfg.iconStyle}
+              >
+                <cfg.Icon size={16} strokeWidth={1.8} />
+              </div>
+              <div className="flex flex-col justify-center min-w-0">
+                <span className="font-semibold text-[13px] leading-tight text-[#111111] tracking-tight truncate">
+                  {cfg.label}
+                </span>
+                <span className="text-[11px] text-[#6E6E73] font-medium truncate">
+                  {cfg.sub}
+                </span>
+              </div>
             </div>
-            <div className="flex flex-col justify-center">
-              <span className="font-bold text-[13px] leading-tight text-[#111111] tracking-tight">
-                {cfg.label}
-              </span>
-              <span className="text-[11px] text-[#6E6E73] font-medium">
-                {cfg.sub}
-              </span>
-            </div>
+            <span className={`w-2 h-2 rounded-full shrink-0 mr-1 ${cfg.dotClass}`} />
           </div>
         );
       })()}
@@ -248,6 +288,7 @@ function RegistrationModal({
   const [transactionId, setTransactionId] = useState("");
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
+  const [paymentProofError, setPaymentProofError] = useState("");
   const [declarationChecked, setDeclarationChecked] = useState(false);
 
   const [teamName, setTeamName] = useState("");
@@ -268,6 +309,32 @@ function RegistrationModal({
       document.body.style.overflow = "auto";
     };
   }, []);
+
+  useEffect(() => {
+    if (currentStep !== "payment" || !isPaid || !selectedTicketId) return;
+    let cancelled = false;
+    setPaymentLoading(true);
+    setUpiUrl(null);
+    setOrderReference(null);
+    setPaymentAmount(null);
+    api.payments.create({ ticketId: selectedTicketId, eventId: event.id })
+      .then((data) => {
+        if (cancelled) return;
+        setUpiUrl(data.upiUri);
+        setOrderReference(data.orderReference);
+        setPaymentAmount(data.amount);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setStepError(getErrorMessage(err, "Failed to initialize payment"));
+      })
+      .finally(() => {
+        if (!cancelled) setPaymentLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStep, isPaid, selectedTicketId, event.id]);
 
   const selectedTicket = ticketTypes.find(t => t.id === selectedTicketId) || ticketTypes[0];
 
@@ -316,30 +383,7 @@ function RegistrationModal({
     if (!validateCurrentStep()) return;
 
     if (currentStepIdx < steps.length - 1) {
-      const nextStepIdx = currentStepIdx + 1;
-      const nextStepName = steps[nextStepIdx];
-
-      if (nextStepName === "payment" && isPaid) {
-        setCurrentStepIdx(nextStepIdx);
-        setPaymentLoading(true);
-        setUpiUrl(null);
-        setOrderReference(null);
-        setPaymentAmount(null);
-        api.payments.create({ ticketId: selectedTicketId, eventId: event.id })
-          .then((data) => {
-            setUpiUrl(data.upiUri);
-            setOrderReference(data.orderReference);
-            setPaymentAmount(data.amount);
-          })
-          .catch((err: unknown) => {
-            setStepError(getErrorMessage(err, "Failed to initialize payment"));
-          })
-          .finally(() => {
-            setPaymentLoading(false);
-          });
-      } else {
-        setCurrentStepIdx(nextStepIdx);
-      }
+      setCurrentStepIdx(currentStepIdx + 1);
     }
   };
 
@@ -560,7 +604,7 @@ function RegistrationModal({
               <div className="flex flex-col gap-5">
                 <div className="flex flex-col items-center gap-1 bg-[#F7F7F8] rounded-[16px] p-5 border border-[#E5E5EA]">
                   <p className="text-[11px] font-semibold text-[#9E9EA7] uppercase tracking-wider">Scan & Pay</p>
-                  <p className="text-[24px] font-bold text-[#111111] tracking-tight mb-2">₹{paymentAmount || selectedTicket?.price || event.priceAmount || "0"}</p>
+                  <p className="text-[24px] font-bold text-[#111111] tracking-tight mb-2">₹{paymentAmount ?? selectedTicket?.price ?? event.priceAmount ?? "0"}</p>
 
                   {upiUrl ? (
                     <div className="bg-white p-2 rounded-xl shadow-sm border border-[#E5E5EA] transition-opacity animate-fade-in">
@@ -596,12 +640,27 @@ function RegistrationModal({
                     Payment Screenshot<span className="text-red-400 ml-0.5">*</span>
                   </label>
                   {!paymentProofPreview ? (
-                    <label className="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-[12px] border border-dashed border-[#E5E5EA] bg-[#F7F7F8] hover:bg-[#F0F0F2] transition-colors cursor-pointer">
-                      <Upload size={15} className="text-[#9E9EA7]" />
-                      <span className="text-[13px] font-medium text-[#111111]">Upload Screenshot</span>
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => {
+                    <label className="flex flex-col items-center justify-center gap-1 w-full px-4 py-3 rounded-[12px] border border-dashed border-[#E5E5EA] bg-[#F7F7F8] hover:bg-[#F0F0F2] transition-colors cursor-pointer">
+                      <div className="flex items-center gap-2">
+                        <Upload size={15} className="text-[#9E9EA7]" />
+                        <span className="text-[13px] font-medium text-[#111111]">Upload Screenshot</span>
+                      </div>
+                      <span className="text-[11px] text-[#9E9EA7]">PNG, JPG, WebP · Max {IMAGE_PRESETS.paymentProof.maxMbLabel}</span>
+                      <input type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (file) { setPaymentProofFile(file); setPaymentProofPreview(URL.createObjectURL(file)); }
+                        e.target.value = "";
+                        if (!file) return;
+                        const err = validateImageFile(file, {
+                          maxBytes: IMAGE_PRESETS.paymentProof.maxBytes,
+                          label: IMAGE_PRESETS.paymentProof.label,
+                        });
+                        if (err) {
+                          setPaymentProofError(err);
+                          return;
+                        }
+                        setPaymentProofError("");
+                        setPaymentProofFile(file);
+                        setPaymentProofPreview(URL.createObjectURL(file));
                       }} />
                     </label>
                   ) : (
@@ -610,10 +669,13 @@ function RegistrationModal({
                         <img src={paymentProofPreview} alt="Preview" className="w-8 h-8 rounded-[8px] object-cover border border-[#E5E5EA]" />
                         <span className="text-[13px] font-medium text-[#111111] truncate">{paymentProofFile?.name}</span>
                       </div>
-                      <button type="button" onClick={() => { setPaymentProofFile(null); setPaymentProofPreview(null); }} className="w-7 h-7 flex items-center justify-center rounded-full bg-[#F5F5F7] text-[#9E9EA7] hover:text-red-500 transition-colors shrink-0">
+                      <button type="button" onClick={() => { setPaymentProofFile(null); setPaymentProofPreview(null); setPaymentProofError(""); }} className="w-7 h-7 flex items-center justify-center rounded-full bg-[#F5F5F7] text-[#9E9EA7] hover:text-red-500 transition-colors shrink-0">
                         <X size={13} />
                       </button>
                     </div>
+                  )}
+                  {paymentProofError && (
+                    <p className="text-[12px] font-medium text-red-600">{paymentProofError}</p>
                   )}
                 </div>
 
@@ -769,31 +831,17 @@ export const SlideButton = ({ onComplete, event, isFull = false, userRegistratio
 
       let paymentProofKey: string | null = null;
       if (paymentProofFile) {
-        const uploadRes = await api.uploads.requestUpload({
+        paymentProofKey = await uploadImageAsset({
           targetType: "payment_proof",
-          fileName: paymentProofFile.name,
-          contentType: paymentProofFile.type || "image/jpeg",
-          sizeBytes: paymentProofFile.size,
+          file: paymentProofFile,
+          maxBytes: IMAGE_PRESETS.paymentProof.maxBytes,
+          label: IMAGE_PRESETS.paymentProof.label,
+          optimize: {
+            maxWidth: IMAGE_PRESETS.paymentProof.maxWidth,
+            maxHeight: IMAGE_PRESETS.paymentProof.maxHeight,
+            baseName: "payment-proof",
+          },
         });
-
-        const uploadHeaders: Record<string, string> = {
-          ...(uploadRes.headers || {}),
-        };
-        if (paymentProofFile.type) {
-          uploadHeaders["Content-Type"] = paymentProofFile.type;
-        }
-
-        const putRes = await fetch(uploadRes.uploadUrl, {
-          method: uploadRes.method || "PUT",
-          headers: uploadHeaders,
-          body: paymentProofFile,
-        });
-
-        if (!putRes.ok) {
-          throw new Error("Failed to upload payment proof. Please try again.");
-        }
-
-        paymentProofKey = uploadRes.key;
       }
 
       const result = await registerForEvent({
@@ -821,7 +869,7 @@ export const SlideButton = ({ onComplete, event, isFull = false, userRegistratio
       if (onComplete) onComplete();
       router.refresh();
     } catch (err) {
-      console.error(err);
+      alert(getErrorMessage(err, "Registration failed. Please try again."));
     } finally {
       setLoading(false);
     }

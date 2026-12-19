@@ -1,6 +1,6 @@
 import { randomInt } from "crypto";
 import { AuthProvider } from "../ports/auth.provider";
-import { OrganisationRepo, ProfileRepo } from "../ports/repositories";
+import { MemberRepo, OrganisationRepo, ProfileRepo } from "../ports/repositories";
 import { UserRole } from "../ports/domain";
 import { badRequest, tooManyRequests } from "../errors";
 import { RateLimiter } from "./rate-limiter";
@@ -21,7 +21,8 @@ export class AuthService {
   constructor(
     private readonly authProvider: AuthProvider,
     private readonly orgRepo: OrganisationRepo,
-    private readonly profileRepo?: ProfileRepo
+    private readonly profileRepo?: ProfileRepo,
+    private readonly memberRepo?: MemberRepo
   ) {}
 
   async signup(input: {
@@ -233,7 +234,7 @@ export class AuthService {
     return true;
   }
 
-  async getCaller(token: string): Promise<CallerContext> {
+  async getCaller(token: string, requestedOrgId?: string): Promise<CallerContext> {
     const { userId, email } = await this.authProvider.verifyToken(token);
     const org = (await this.orgRepo.findById(userId)) ?? (await this.orgRepo.findByOwnerId(userId));
 
@@ -245,6 +246,23 @@ export class AuthService {
         orgId: org.id,
         isOrgApproved: org.status === "approved" && org.isOtpVerified,
       };
+    }
+
+    const trimmedOrgId = requestedOrgId?.trim();
+    if (trimmedOrgId && this.memberRepo) {
+      const targetOrg = await this.orgRepo.findById(trimmedOrgId);
+      if (targetOrg && targetOrg.status === "approved" && targetOrg.isOtpVerified) {
+        const membership = await this.memberRepo.findByOrgAndUser(targetOrg.id, userId);
+        if (membership) {
+          return {
+            userId,
+            email,
+            role: "attendee",
+            orgId: targetOrg.id,
+            isOrgApproved: true,
+          };
+        }
+      }
     }
 
     return {
@@ -260,6 +278,8 @@ export class AuthService {
     role: "organisation" | "member";
     org?: {
       name?: string;
+      logoUrl?: string | null;
+      bannerUrl?: string | null;
       isOtpVerified: boolean;
       isApproved: boolean;
     };
@@ -267,6 +287,7 @@ export class AuthService {
       id: string;
       email: string | null;
       name?: string;
+      avatarUrl?: string | null;
       role: "organisation" | "member";
       qrCode?: string | null;
     };
@@ -280,6 +301,8 @@ export class AuthService {
           role: "organisation",
           org: {
             name: org.name,
+            logoUrl: org.logoUrl ?? null,
+            bannerUrl: org.bannerUrl ?? null,
             isOtpVerified: org.isOtpVerified,
             isApproved: org.status === "approved",
           },
@@ -288,12 +311,14 @@ export class AuthService {
 
       let email = userEmail || "";
       let name: string | undefined;
+      let avatarUrl: string | null = null;
       let qrCode: string | null = null;
       if (this.profileRepo) {
         try {
           const profile = await this.profileRepo.findByUserId(userId);
           if (profile?.email && !email) email = profile.email;
           if (profile?.fullName) name = profile.fullName;
+          if (profile?.avatarUrl) avatarUrl = profile.avatarUrl;
           if (profile?.cklId) qrCode = profile.cklId;
         } catch (profileError) {
           console.error(`Error fetching profile for user ${userId}:`, profileError);
@@ -308,6 +333,7 @@ export class AuthService {
           id: userId,
           email: email || null,
           ...(name ? { name } : {}),
+          avatarUrl,
           role: "member",
           qrCode,
         },

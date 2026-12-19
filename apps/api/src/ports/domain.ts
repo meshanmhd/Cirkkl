@@ -17,14 +17,82 @@ export interface Organisation {
   email: string;
   status: OrgStatus;
   isOtpVerified: boolean;
+  cklVerified?: boolean;
   otp?: string | null;
   otpExpiresAt?: Date | null;
   otpFailedAttempts?: number;
   phone?: string | null;
   website?: string | null;
   logoKey?: string | null;
+  logoUrl?: string | null;
+  bannerUrl?: string | null;
+  tagline?: string | null;
+  description?: string | null;
+  category?: string | null;
+  contactEmail?: string | null;
+  location?: string | null;
+  instagramUrl?: string | null;
+  linkedinUrl?: string | null;
+  facebookUrl?: string | null;
+  youtubeUrl?: string | null;
+  githubUrl?: string | null;
+  mission?: string | null;
+  vision?: string | null;
+  visibility?: "public" | "private";
+  hiddenFromDiscovery?: boolean;
+  isArchived?: boolean;
+  archivedAt?: Date | null;
+  isDisabled?: boolean;
+  disabledAt?: Date | null;
+  joiningMethod?: "direct" | "request";
+  registrationsEnabled?: boolean;
+  joinRequestsEnabled?: boolean;
+  joinRequestApprovalMode?: "auto" | "manual";
+  defaultRole?: string;
+  settingsUpdatedAt?: Date;
   createdAt: Date;
   updatedAt?: Date;
+}
+
+export type OrgJoinRequestStatus = "pending" | "approved" | "rejected";
+
+export interface OrgJoinRequest {
+  id: string;
+  orgId: string;
+  userId: string;
+  status: OrgJoinRequestStatus;
+  reviewerId?: string | null;
+  reviewedAt?: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrgRole {
+  id: string;
+  orgId: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  color: string;
+  isSystem: boolean;
+  permissions: string[];
+  memberCount?: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrgActivityLog {
+  id: string;
+  orgId: string;
+  actorUserId?: string | null;
+  actorName?: string | null;
+  actorEmail?: string | null;
+  action: string;
+  targetType?: string | null;
+  targetId?: string | null;
+  summary: string;
+  metadata?: Record<string, unknown>;
+  createdAt: Date;
 }
 
 export interface Member {
@@ -39,6 +107,20 @@ export interface Member {
   avatarUrl?: string | null;
   createdAt: Date;
   updatedAt?: Date;
+}
+
+export type OrgMemberInviteStatus = "pending" | "approved" | "rejected";
+
+export interface OrgMemberInvite {
+  id: string;
+  orgId: string;
+  userId: string;
+  invitedBy?: string | null;
+  role: string;
+  department?: string | null;
+  status: OrgMemberInviteStatus;
+  createdAt: Date;
+  respondedAt?: Date | null;
 }
 
 export type EventStatus = "draft" | "published" | "cancelled" | "completed";
@@ -165,7 +247,7 @@ export interface TeamMember {
   createdAt: Date;
 }
 
-export type NotificationType = "team_invite" | "registration_approved" | "registration_rejected" | "general";
+export type NotificationType = "team_invite" | "org_invite" | "registration_approved" | "registration_rejected" | "general";
 export type NotificationInviteStatus = "pending" | "approved" | "rejected";
 
 export interface Notification {
@@ -179,6 +261,11 @@ export interface Notification {
   eventTitle?: string | null;
   teamId?: string | null;
   teamName?: string | null;
+  orgId?: string | null;
+  orgName?: string | null;
+  orgLogoUrl?: string | null;
+  inviteId?: string | null;
+  inviteRole?: string | null;
   senderId?: string | null;
   senderName?: string | null;
   inviteStatus?: NotificationInviteStatus | null;
@@ -195,8 +282,18 @@ export interface Profile {
   academicYear?: string | null;
   phoneNumber?: string | null;
   gender?: string | null;
+  dateOfBirth?: string | null;
+  country?: string | null;
+  state?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  admissionYear?: string | null;
+  graduationYear?: string | null;
+  alternateEmail?: string | null;
+  whatsapp?: string | null;
   avatarKey?: string | null;
   avatarUrl?: string | null;
+  bannerUrl?: string | null;
   isProfileCompleted: boolean;
   linkedinUrl?: string | null;
   githubUrl?: string | null;

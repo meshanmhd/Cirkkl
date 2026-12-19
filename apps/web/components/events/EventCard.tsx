@@ -1,72 +1,61 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { Calendar, Clock, MapPin, Users, Bookmark, BookmarkCheck, Lock } from "lucide-react";
+import { Calendar, Clock, MapPin, Lock } from "lucide-react";
 import type { Event } from "@/data/events";
-
-const CATEGORY_COLORS: Record<string, { bg: string; text: string }> = {
-  Hackathons: { bg: "#F3F0FF", text: "#7B61FF" },
-  Cultural: { bg: "#FFF0F5", text: "#FF3B7A" },
-  Workshops: { bg: "#FFF3EE", text: "#FF6B35" },
-  Technical: { bg: "#EBF5FF", text: "#cfe467" },
-  Sports: { bg: "#F0FFF4", text: "#34C759" },
-  Seminars: { bg: "#FFF8EE", text: "#FF9500" },
-  Competitions: { bg: "#F8F0FF", text: "#AF52DE" },
-  Music: { bg: "#FFF0F3", text: "#FF2D55" },
-};
 
 interface EventCardProps {
   event: Event;
 }
 
 export default function EventCard({ event }: EventCardProps) {
-  const [saved, setSaved] = useState(false);
-  const colors = CATEGORY_COLORS[event.category] ?? { bg: "#EBF5FF", text: "#cfe467" };
-  const seatsPercent = Math.round((event.seatsAvailable / event.seats) * 100);
-  const isLow = seatsPercent < 20;
-
   return (
     <Link href={`/events/${event.id}`} className="group block h-full">
-      <article className="relative h-full rounded-xl bg-white overflow-hidden transition-colors duration-300 border border-[#F0F0F0] hover:border-[#D1D1D6]">
+      <article className="relative h-full rounded-[16px] bg-white overflow-hidden transition-colors duration-200 border border-[#E5E5EA] hover:border-[#C7C7CC]">
         {/* Image & Overlays */}
-        <div className="relative aspect-[16/9] overflow-hidden">
+        <div className="relative aspect-[16/9] overflow-hidden bg-[#F5F5F7]">
           <img
             src={event.image}
             alt={event.title}
-            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/0 to-black/20 opacity-80 group-hover:opacity-100 transition-opacity duration-300" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/0 to-black/15 opacity-75 group-hover:opacity-90 transition-opacity duration-300" />
 
           {/* Free/Paid Badge */}
-          <div className={`absolute top-4 right-4 px-3.5 py-1.5 rounded-[6px] shadow-sm flex items-center justify-center ${event.price === "paid" ? "bg-[#7B61FF]" : "bg-[#cfe467]"}`}>
-            <span className={`text-[12px] font-bold leading-none pt-[1px] ${event.price === "paid" ? "text-white" : "text-[#111111]"}`}>
+          <div
+            className={`absolute top-3 right-3 px-2.5 py-1 rounded-lg backdrop-blur-sm shadow-xs flex items-center justify-center ${
+              event.price === "paid"
+                ? "bg-[#111111]/90 text-white border border-white/10"
+                : "bg-white/95 text-[#111111] border border-[#E5E5EA]/80"
+            }`}
+          >
+            <span className="text-[11px] font-semibold tracking-wide leading-none">
               {event.price === "paid" ? "Paid" : "Free"}
             </span>
           </div>
         </div>
 
         {/* Details */}
-        <div className="p-5 flex flex-col gap-6">
+        <div className="p-5 flex flex-col gap-5">
           {/* Title with left accent border */}
-          <div className="relative pl-4 flex flex-col justify-center min-h-[48px]">
+          <div className="relative pl-3.5 flex flex-col justify-center min-h-[46px]">
             <div className="absolute left-0 top-1 bottom-1 w-1 bg-[#cfe467] rounded-full" />
             <div className="flex items-center gap-1.5 mb-0.5">
               {event.visibility === "private" && (
                 <Lock size={11} className="text-[#6E6E73] shrink-0" />
               )}
               {event.organizer && (
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6E6E73] truncate">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#6E6E73] truncate">
                   {event.organizer}
                 </span>
               )}
             </div>
-            <h3 className="font-bold text-[17px] leading-snug text-[#111111] truncate">
+            <h3 className="font-bold text-[16px] leading-snug text-[#111111] truncate">
               {event.title}
             </h3>
           </div>
 
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3.5">
             {/* Time */}
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-[10px] border border-[#E5E5EA] bg-white flex items-center justify-center shrink-0">

@@ -58,8 +58,15 @@ export default async function UpcomingEvents() {
                     <div className="relative pl-4 flex flex-col justify-center min-h-[48px]">
                       <div className="absolute left-0 top-1 bottom-1 w-1 bg-[#cfe467] rounded-full" />
                       {event.organizer && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#6E6E73] mb-0.5">
-                          {event.organizer}
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#6E6E73] mb-0.5 truncate">
+                          {event.organizerLogoUrl && (
+                            <img
+                              src={event.organizerLogoUrl}
+                              alt={event.organizer}
+                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#E5E5EA]"
+                            />
+                          )}
+                          <span className="truncate">{event.organizer}</span>
                         </span>
                       )}
                       <h3 className="font-bold text-[17px] leading-snug text-[#111111] truncate">

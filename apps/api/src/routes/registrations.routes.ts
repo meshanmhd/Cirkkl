@@ -3,6 +3,7 @@ import {
   AcceptTeamInviteInputSchema,
   DeclineTeamInviteInputSchema,
   LookupTeammateInputSchema,
+  MyActivitiesInputSchema,
   RegisterForEventInputSchema,
 } from "@cirkkl/contracts";
 import { RegistrationService } from "../services/registration.service";
@@ -57,6 +58,14 @@ export function createRegistrationsRoutes(registrationService: RegistrationServi
   router.get("/registrations/my-tickets", requireUser(), async (c) => {
     const caller = c.get("caller");
     const result = await registrationService.myTickets(caller);
+    return c.json(result, 200);
+  });
+
+  router.get("/registrations/activities", requireUser(), async (c) => {
+    const caller = c.get("caller");
+    const query = c.req.query();
+    const parsed = MyActivitiesInputSchema.parse(query);
+    const result = await registrationService.myActivities(parsed, caller);
     return c.json(result, 200);
   });
 

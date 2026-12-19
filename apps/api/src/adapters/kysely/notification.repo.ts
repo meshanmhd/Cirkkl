@@ -4,7 +4,26 @@ import { NotificationRepo } from "../../ports/repositories";
 import { Notification, NotificationType, PaginatedResult, PaginationOptions } from "../../ports/domain";
 
 export class KyselyNotificationRepo implements NotificationRepo {
+  private schemaEnsured: Promise<void> | null = null;
+
   constructor(private readonly db: Kysely<Database>) {}
+
+  private ensureSchema(): Promise<void> {
+    if (!this.schemaEnsured) {
+      this.schemaEnsured = (async () => {
+        try {
+          await sql`
+            ALTER TABLE notifications
+              ADD COLUMN IF NOT EXISTS org_id uuid,
+              ADD COLUMN IF NOT EXISTS invite_id uuid
+          `.execute(this.db);
+        } catch {
+          // Ignore if DB user lacks DDL or columns already exist
+        }
+      })();
+    }
+    return this.schemaEnsured;
+  }
 
   private mapRow(row: any): Notification {
     return {
@@ -16,12 +35,15 @@ export class KyselyNotificationRepo implements NotificationRepo {
       isRead: Boolean(row.is_read ?? row.read),
       eventId: row.event_id ?? null,
       teamId: row.team_id ?? null,
+      orgId: row.org_id ?? null,
+      inviteId: row.invite_id ?? null,
       senderId: row.sender_id ?? null,
       createdAt: new Date(row.created_at),
     };
   }
 
   async findById(id: string): Promise<Notification | null> {
+    await this.ensureSchema();
     const row = await this.db.selectFrom("notifications").selectAll().where("id", "=", id).executeTakeFirst();
     return row ? this.mapRow(row) : null;
   }
@@ -31,6 +53,7 @@ export class KyselyNotificationRepo implements NotificationRepo {
     filters?: { type?: NotificationType; filter?: "all" | "invites" | "general" },
     pagination?: PaginationOptions
   ): Promise<PaginatedResult<Notification>> {
+    await this.ensureSchema();
     const page = pagination?.page ?? 1;
     const limit = pagination?.limit ?? 20;
     const offset = (page - 1) * limit;
@@ -45,11 +68,11 @@ export class KyselyNotificationRepo implements NotificationRepo {
       query = query.where("type", "=", filters.type);
       countQuery = countQuery.where("type", "=", filters.type);
     } else if (filters?.filter === "invites") {
-      query = query.where("type", "=", "team_invite");
-      countQuery = countQuery.where("type", "=", "team_invite");
+      query = query.where("type", "in", ["team_invite", "org_invite"]);
+      countQuery = countQuery.where("type", "in", ["team_invite", "org_invite"]);
     } else if (filters?.filter === "general") {
-      query = query.where("type", "!=", "team_invite");
-      countQuery = countQuery.where("type", "!=", "team_invite");
+      query = query.where("type", "not in", ["team_invite", "org_invite"]);
+      countQuery = countQuery.where("type", "not in", ["team_invite", "org_invite"]);
     }
 
     const [rows, countRes] = await Promise.all([
@@ -62,9 +85,11 @@ export class KyselyNotificationRepo implements NotificationRepo {
 
     const eventIds = Array.from(new Set(rows.map((r: any) => r.event_id).filter(Boolean)));
     const teamIds = Array.from(new Set(rows.map((r: any) => r.team_id).filter(Boolean)));
+    const orgIds = Array.from(new Set(rows.map((r: any) => r.org_id).filter(Boolean)));
+    const inviteIds = Array.from(new Set(rows.map((r: any) => r.invite_id).filter(Boolean)));
     const senderIds = Array.from(new Set(rows.map((r: any) => r.sender_id).filter(Boolean)));
 
-    const [events, teams, senders, teamMembers] = await Promise.all([
+    const [events, teams, senders, teamMembers, orgs, orgInvites] = await Promise.all([
       eventIds.length > 0
         ? (this.db as any).selectFrom("events").select(["id", "title"]).where("id", "in", eventIds).execute()
         : [],
@@ -76,6 +101,12 @@ export class KyselyNotificationRepo implements NotificationRepo {
         : [],
       teamIds.length > 0
         ? (this.db as any).selectFrom("team_members").select(["team_id", "status"]).where("team_id", "in", teamIds).where("user_id", "=", userId).execute()
+        : [],
+      orgIds.length > 0
+        ? (this.db as any).selectFrom("organisations").select(["id", "name", "logo_url"]).where("id", "in", orgIds).execute().catch(() => [])
+        : [],
+      inviteIds.length > 0
+        ? (this.db as any).selectFrom("org_member_invites").select(["id", "status", "role"]).where("id", "in", inviteIds).execute().catch(() => [])
         : [],
     ]);
 
@@ -99,17 +130,58 @@ export class KyselyNotificationRepo implements NotificationRepo {
       if (tm?.team_id && tm.status) teamMemberMap.set(tm.team_id, tm.status as any);
     }
 
+    const orgMap = new Map<string, { name: string; logoUrl: string | null }>();
+    for (const o of orgs) {
+      if (o?.id) orgMap.set(o.id, { name: o.name || "Organisation", logoUrl: o.logo_url ?? null });
+    }
+
+    const orgInviteMap = new Map<string, { status: "pending" | "approved" | "rejected"; role: string }>();
+    for (const inv of orgInvites) {
+      if (inv?.id) {
+        orgInviteMap.set(inv.id, {
+          status: (inv.status || "pending") as "pending" | "approved" | "rejected",
+          role: inv.role || "member",
+        });
+      }
+    }
+
+    const seenOrgInviteOrgIds = new Set<string>();
     const items: Notification[] = rows.map((r: any) => {
       const eventTitle = r.event_id ? eventMap.get(r.event_id) ?? null : null;
       const teamName = r.team_id ? teamMap.get(r.team_id) ?? null : null;
       const senderName = r.sender_id ? senderMap.get(r.sender_id) ?? null : null;
-      const inviteStatus = r.team_id ? teamMemberMap.get(r.team_id) ?? "pending" : null;
+      const orgInfo = r.org_id ? orgMap.get(r.org_id) ?? null : null;
+      const orgInviteInfo = r.invite_id ? orgInviteMap.get(r.invite_id) ?? null : null;
+
+      let isSupersededOrgInvite = false;
+      if (r.type === "org_invite" && r.org_id) {
+        if (seenOrgInviteOrgIds.has(r.org_id)) {
+          isSupersededOrgInvite = true;
+        } else {
+          seenOrgInviteOrgIds.add(r.org_id);
+        }
+      }
+
+      let inviteStatus: "pending" | "approved" | "rejected" | null = null;
+      if (r.type === "team_invite") {
+        inviteStatus = r.team_id ? teamMemberMap.get(r.team_id) ?? "pending" : "pending";
+      } else if (r.type === "org_invite") {
+        inviteStatus = orgInviteInfo?.status ?? "pending";
+      }
 
       let isRead = Boolean(r.is_read ?? r.read);
       if (r.type === "team_invite") {
         if (inviteStatus === "pending") {
           isRead = false;
         } else if (inviteStatus === "approved" || inviteStatus === "rejected") {
+          isRead = true;
+        }
+      } else if (r.type === "org_invite") {
+        if (isSupersededOrgInvite) {
+          isRead = true;
+        } else if (inviteStatus === "pending" && orgInviteInfo?.status === "pending") {
+          isRead = false;
+        } else if (inviteStatus === "approved" || inviteStatus === "rejected" || !orgInviteInfo) {
           isRead = true;
         }
       }
@@ -130,6 +202,19 @@ export class KyselyNotificationRepo implements NotificationRepo {
           } else {
             title = title || "Team Invite received";
             message = message || `${senderName || "Someone"} invited you to join team ${tName} for ${eTitle}.`;
+          }
+        } else if (r.type === "org_invite") {
+          const oName = orgInfo?.name || "an organisation";
+          const rName = orgInviteInfo?.role || "member";
+          if (inviteStatus === "approved") {
+            title = title || `Joined ${oName}`;
+            message = message || `You joined ${oName} as ${rName}.`;
+          } else if (inviteStatus === "rejected") {
+            title = title || "Organisation Invite Declined";
+            message = message || `You declined the invite from ${oName}.`;
+          } else {
+            title = title || `Invite to join ${oName}`;
+            message = message || `${oName} invited you to join as ${rName}.`;
           }
         } else if (r.type === "registration_approved") {
           title = title || "Registration Approved";
@@ -154,6 +239,11 @@ export class KyselyNotificationRepo implements NotificationRepo {
         eventTitle,
         teamId: r.team_id ?? null,
         teamName,
+        orgId: r.org_id ?? null,
+        orgName: orgInfo?.name ?? null,
+        orgLogoUrl: orgInfo?.logoUrl ?? null,
+        inviteId: r.invite_id ?? null,
+        inviteRole: orgInviteInfo?.role ?? null,
         senderId: r.sender_id ?? null,
         senderName,
         inviteStatus,
@@ -173,6 +263,7 @@ export class KyselyNotificationRepo implements NotificationRepo {
   }
 
   async create(data: Omit<Notification, "id" | "createdAt">): Promise<Notification> {
+    await this.ensureSchema();
     const id = crypto.randomUUID();
     await (this.db as any)
       .insertInto("notifications")
@@ -186,6 +277,8 @@ export class KyselyNotificationRepo implements NotificationRepo {
         read: data.isRead,
         event_id: data.eventId ?? null,
         team_id: data.teamId ?? null,
+        org_id: data.orgId ?? null,
+        invite_id: data.inviteId ?? null,
         sender_id: data.senderId ?? null,
       })
       .execute();
@@ -254,6 +347,45 @@ export class KyselyNotificationRepo implements NotificationRepo {
       .execute();
 
     return Number(res[0]?.numDeletedRows ?? 0);
+  }
+
+  async deleteByInviteId(inviteId: string): Promise<number> {
+    await this.ensureSchema();
+    const res = await (this.db as any)
+      .deleteFrom("notifications")
+      .where("invite_id", "=", inviteId)
+      .execute();
+    return Number(res[0]?.numDeletedRows ?? 0);
+  }
+
+  async markReadByInviteId(inviteId: string, userId: string): Promise<void> {
+    await this.ensureSchema();
+    await (this.db as any)
+      .updateTable("notifications")
+      .set({ is_read: true, read: true })
+      .where("invite_id", "=", inviteId)
+      .where("user_id", "=", userId)
+      .execute();
+  }
+
+  async markOrgInvitesReadByOrgAndUser(
+    userId: string,
+    orgId: string,
+    excludeNotificationId?: string
+  ): Promise<void> {
+    await this.ensureSchema();
+    let query = (this.db as any)
+      .updateTable("notifications")
+      .set({ is_read: true, read: true })
+      .where("user_id", "=", userId)
+      .where("org_id", "=", orgId)
+      .where("type", "=", "org_invite");
+
+    if (excludeNotificationId) {
+      query = query.where("id", "!=", excludeNotificationId);
+    }
+
+    await query.execute();
   }
 
   async countUnread(userId: string): Promise<number> {

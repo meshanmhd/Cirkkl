@@ -4,7 +4,7 @@ import { Github, Twitter, Instagram, Linkedin } from "lucide-react";
 const FOOTER_LINKS = {
   Product: [
     { label: "Events", href: "/events" },
-    { label: "Clubs", href: "#clubs" },
+    { label: "Community", href: "/community" },
     { label: "Calendar", href: "#" },
     { label: "Notifications", href: "#" },
   ],

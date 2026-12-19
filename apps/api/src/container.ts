@@ -13,6 +13,7 @@ import { KyselyRegistrationRepo } from "./adapters/kysely/registration.repo";
 import { KyselyTeamRepo } from "./adapters/kysely/team.repo";
 import { KyselyOrganisationRepo } from "./adapters/kysely/organisation.repo";
 import { KyselyMemberRepo } from "./adapters/kysely/member.repo";
+import { KyselyOrgInviteRepo } from "./adapters/kysely/org-invite.repo";
 import { KyselyNotificationRepo } from "./adapters/kysely/notification.repo";
 import { KyselyProfileRepo } from "./adapters/kysely/profile.repo";
 import { KyselyPaymentRepo } from "./adapters/kysely/payment.repo";
@@ -26,6 +27,7 @@ import {
   MemoryEventRepo,
   MemoryMemberRepo,
   MemoryNotificationRepo,
+  MemoryOrgInviteRepo,
   MemoryOrganisationRepo,
   MemoryPaymentRepo,
   MemoryProfileRepo,
@@ -47,6 +49,7 @@ import { createAuthRoutes } from "./routes/auth.routes";
 import { createEventsRoutes, createOrgEventsRoutes } from "./routes/events.routes";
 import { createRegistrationsRoutes } from "./routes/registrations.routes";
 import { createOrgRoutes } from "./routes/org.routes";
+import { createCommunitiesRoutes } from "./routes/communities.routes";
 import { createNotificationsRoutes } from "./routes/notifications.routes";
 import { createCollegeRoutes, createProfileRoutes } from "./routes/profile.routes";
 import { createPaymentsRoutes } from "./routes/payments.routes";
@@ -65,6 +68,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
   let teamRepo: any;
   let orgRepo: any;
   let memberRepo: any;
+  let orgInviteRepo: any;
   let notificationRepo: any;
   let profileRepo: any;
   let paymentRepo: any;
@@ -89,6 +93,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     teamRepo = new KyselyTeamRepo(db);
     orgRepo = new KyselyOrganisationRepo(db);
     memberRepo = new KyselyMemberRepo(db);
+    orgInviteRepo = new KyselyOrgInviteRepo(db);
     notificationRepo = new KyselyNotificationRepo(db);
     profileRepo = new KyselyProfileRepo(db);
     paymentRepo = new KyselyPaymentRepo(db);
@@ -105,6 +110,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     teamRepo = new MemoryTeamRepo();
     orgRepo = new MemoryOrganisationRepo();
     memberRepo = new MemoryMemberRepo();
+    orgInviteRepo = new MemoryOrgInviteRepo();
     notificationRepo = new MemoryNotificationRepo();
     profileRepo = new MemoryProfileRepo();
     paymentRepo = new MemoryPaymentRepo();
@@ -119,8 +125,8 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     });
   }
 
-  const authService = new AuthService(authProvider, orgRepo, profileRepo);
-  const eventService = new EventService(eventRepo, ticketRepo, transactionRunner, memberRepo);
+  const authService = new AuthService(authProvider, orgRepo, profileRepo, memberRepo);
+  const eventService = new EventService(eventRepo, ticketRepo, transactionRunner, memberRepo, orgRepo, storageProvider);
   const registrationService = new RegistrationService(
     registrationRepo,
     eventRepo,
@@ -138,7 +144,11 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
     memberRepo,
     profileRepo,
     notificationRepo,
-    transactionRunner
+    transactionRunner,
+    orgRepo,
+    storageProvider,
+    orgInviteRepo,
+    realtimeProvider
   );
   const notificationService = new NotificationService(notificationRepo, realtimeProvider);
   const profileService = new ProfileService(profileRepo, storageProvider);
@@ -175,6 +185,7 @@ export function createContainer(adapterOverride?: "supabase" | "memory") {
   v1.route("/org/events", createOrgEventsRoutes(eventService));
   v1.route("/", createRegistrationsRoutes(registrationService));
   v1.route("/org", createOrgRoutes(orgService));
+  v1.route("/communities", createCommunitiesRoutes(orgService));
   v1.route("/notifications", createNotificationsRoutes(notificationService));
   v1.route("/profile", createProfileRoutes(profileService));
   v1.route("/colleges", createCollegeRoutes(profileService));

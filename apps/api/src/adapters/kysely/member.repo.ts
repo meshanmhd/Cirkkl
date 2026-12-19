@@ -60,8 +60,9 @@ export class KyselyMemberRepo implements MemberRepo {
       .where("org_id", "=", orgId);
 
     if (filters?.role) {
-      query = query.where("role", "=", filters.role);
-      countQuery = countQuery.where("role", "=", filters.role);
+      const normalizedRole = filters.role.toLowerCase();
+      query = query.where(sql`lower(role::text)`, "=", normalizedRole);
+      countQuery = countQuery.where(sql`lower(role::text)`, "=", normalizedRole);
     }
     if (filters?.department) {
       query = query.where("department", "=", filters.department);
@@ -74,7 +75,19 @@ export class KyselyMemberRepo implements MemberRepo {
     }
 
     const [rows, countRes] = await Promise.all([
-      query.orderBy("created_at", "asc").offset(offset).limit(limit).execute(),
+      query
+        .orderBy(
+          sql`CASE WHEN role IS NULL OR lower(role::text) IN ('member', 'admin') THEN 1 ELSE 0 END`,
+          "asc"
+        )
+        .orderBy(
+          sql`CASE lower(role::text) WHEN 'ceo' THEN 1 WHEN 'lead' THEN 2 WHEN 'co-lead' THEN 3 ELSE 4 END`,
+          "asc"
+        )
+        .orderBy("created_at", "asc")
+        .offset(offset)
+        .limit(limit)
+        .execute(),
       countQuery.executeTakeFirst(),
     ]);
 
@@ -126,5 +139,13 @@ export class KyselyMemberRepo implements MemberRepo {
 
   async delete(id: string): Promise<void> {
     await this.db.deleteFrom("members").where("id", "=", id).execute();
+  }
+
+  async deleteByOrgAndUser(orgId: string, userId: string): Promise<void> {
+    await this.db
+      .deleteFrom("members")
+      .where("org_id", "=", orgId)
+      .where("user_id", "=", userId)
+      .execute();
   }
 }

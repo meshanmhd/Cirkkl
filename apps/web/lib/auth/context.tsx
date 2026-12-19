@@ -40,6 +40,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const pathname = usePathname();
 
+  const mapMeToUser = (me: NonNullable<Awaited<ReturnType<typeof api.auth.me>>>) => {
+    const resolvedAvatar = me.user?.avatarUrl ?? me.org?.logoUrl ?? null;
+    return {
+      id: me.userId,
+      role: me.role,
+      qrCode: me.user?.qrCode ?? null,
+      avatar_url: resolvedAvatar,
+      user_metadata: {
+        full_name: me.user?.name || (me.role === "organisation" ? "Organisation" : undefined),
+        ...(resolvedAvatar ? { avatar_url: resolvedAvatar } : {}),
+      },
+      ...me.user,
+      email: me.user?.email || me.email || undefined,
+    };
+  };
+
   const refreshAuth = useCallback(async () => {
     try {
       const me = await api.auth.me();
@@ -49,16 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setOrg(null);
         return;
       }
-      setUser({
-        id: me.userId,
-        role: me.role,
-        qrCode: me.user?.qrCode ?? null,
-        user_metadata: {
-          full_name: me.user?.name || (me.role === "organisation" ? "Organisation" : undefined),
-        },
-        ...me.user,
-        email: me.user?.email || me.email || undefined,
-      });
+      setUser(mapMeToUser(me));
       setRole(me.role);
       setOrg(me.org || null);
     } catch {
@@ -82,16 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setOrg(null);
           return;
         }
-        setUser({
-          id: me.userId,
-          role: me.role,
-          qrCode: me.user?.qrCode ?? null,
-          user_metadata: {
-            full_name: me.user?.name || (me.role === "organisation" ? "Organisation" : undefined),
-          },
-          ...me.user,
-          email: me.user?.email || me.email || undefined,
-        });
+        setUser(mapMeToUser(me));
         setRole(me.role);
         setOrg(me.org || null);
       })

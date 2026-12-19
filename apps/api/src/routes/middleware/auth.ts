@@ -15,7 +15,8 @@ export function createAuthMiddleware(authService: AuthService) {
     if (authHeader && authHeader.startsWith("Bearer ")) {
       const token = authHeader.substring(7);
       try {
-        const caller = await authService.getCaller(token);
+        const requestedOrgId = c.req.header("x-org-id");
+        const caller = await authService.getCaller(token, requestedOrgId);
         c.set("caller", caller);
       } catch {
       }

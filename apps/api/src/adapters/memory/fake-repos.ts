@@ -7,6 +7,12 @@ import {
   MerchantSettings,
   Notification,
   NotificationType,
+  OrgActivityLog,
+  OrgJoinRequest,
+  OrgJoinRequestStatus,
+  OrgMemberInvite,
+  OrgMemberInviteStatus,
+  OrgRole,
   Organisation,
   PaginatedResult,
   PaginationOptions,
@@ -24,6 +30,7 @@ import {
   EventRepo,
   MemberRepo,
   NotificationRepo,
+  OrgInviteRepo,
   OrganisationRepo,
   PaymentRepo,
   ProfileRepo,
@@ -192,12 +199,38 @@ export class MemoryEventRepo implements EventRepo {
     return this.roles.get(eventId) ?? [];
   }
 
+  async findManagedByUser(
+    userId: string
+  ): Promise<Array<{ event: Event; role: "manager" | "volunteer" | "viewer" }>> {
+    const priority: Record<string, number> = { manager: 3, volunteer: 2, viewer: 1 };
+    const results: Array<{ event: Event; role: "manager" | "volunteer" | "viewer" }> = [];
+    for (const [eventId, list] of this.roles.entries()) {
+      const matching = list.filter(
+        (r) => r.userId === userId && (r.role === "manager" || r.role === "volunteer" || r.role === "viewer")
+      );
+      if (matching.length === 0) continue;
+      matching.sort((a, b) => (priority[b.role] ?? 0) - (priority[a.role] ?? 0));
+      const event = this.events.get(eventId);
+      if (event) {
+        results.push({ event, role: matching[0].role as "manager" | "volunteer" | "viewer" });
+      }
+    }
+    return results.sort((a, b) => b.event.createdAt.getTime() - a.event.createdAt.getTime());
+  }
+
   async assignRole(
     eventId: string,
     userId: string,
     role: string
   ): Promise<{ id: string; eventId: string; userId: string; role: string }> {
     const list = this.roles.get(eventId) ?? [];
+    const existing = list.find(
+      (r) => r.userId === userId && (r.role === "manager" || r.role === "volunteer" || r.role === "viewer")
+    );
+    if (existing) {
+      existing.role = role;
+      return existing;
+    }
     const item = { id: crypto.randomUUID(), eventId, userId, role };
     list.push(item);
     this.roles.set(eventId, list);
@@ -208,8 +241,19 @@ export class MemoryEventRepo implements EventRepo {
     const list = this.roles.get(eventId) ?? [];
     this.roles.set(
       eventId,
-      list.filter((r) => r.id !== roleId)
+      list.filter((r) => !(r.id === roleId && r.role !== "host"))
     );
+  }
+
+  async removeRolesForUserInOrg(orgId: string, userId: string): Promise<void> {
+    for (const [eventId, list] of this.roles.entries()) {
+      const event = this.events.get(eventId);
+      if (!event || event.organisationId !== orgId) continue;
+      this.roles.set(
+        eventId,
+        list.filter((r) => !(r.userId === userId && r.role !== "host"))
+      );
+    }
   }
 }
 
@@ -483,6 +527,64 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
     return null;
   }
 
+  async findPublicCommunities(filters?: {
+    search?: string;
+    category?: string;
+    verifiedFilter?: "all" | "verified" | "independent" | "joined";
+    sort?: "popular" | "recent" | "alphabetical";
+    page?: number;
+    limit?: number;
+    callerUserId?: string;
+  }): Promise<PaginatedResult<Organisation & { memberCount: number; eventCount: number }>> {
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 24;
+    const offset = (page - 1) * limit;
+
+    let list = Array.from(this.organisations.values()).filter(
+      (o) => o.status === "approved" && !o.hiddenFromDiscovery && !o.isArchived
+    );
+    if (filters?.category && filters.category.toLowerCase() !== "all") {
+      const cat = filters.category.toLowerCase();
+      list = list.filter((o) => (o.category || "").toLowerCase() === cat);
+    }
+    if (filters?.verifiedFilter === "verified") {
+      list = list.filter((o) => Boolean(o.cklVerified));
+    } else if (filters?.verifiedFilter === "independent") {
+      list = list.filter((o) => !o.cklVerified);
+    }
+    if (filters?.search && filters.search.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      list = list.filter(
+        (o) =>
+          o.name.toLowerCase().includes(q) ||
+          (o.tagline || "").toLowerCase().includes(q) ||
+          (o.description || "").toLowerCase().includes(q) ||
+          (o.category || "").toLowerCase().includes(q) ||
+          (o.location || "").toLowerCase().includes(q)
+      );
+    }
+
+    const enriched = list.map((o) => ({ ...o, memberCount: 0, eventCount: 0 }));
+    const sort = filters?.sort ?? "popular";
+    enriched.sort((a, b) => {
+      if (sort === "alphabetical") return a.name.localeCompare(b.name);
+      if (sort === "recent") return b.createdAt.getTime() - a.createdAt.getTime();
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
+
+    const total = enriched.length;
+    const totalPages = Math.ceil(total / limit);
+    return {
+      items: enriched.slice(offset, offset + limit),
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    };
+  }
+
   async create(data: Omit<Organisation, "id" | "createdAt" | "updatedAt">): Promise<Organisation> {
     const id = data.ownerId;
     const org: Organisation = {
@@ -541,6 +643,301 @@ export class MemoryOrganisationRepo implements OrganisationRepo {
       return { success: false, reason: "max_attempts" };
     }
     return { success: false, reason: "invalid" };
+  }
+
+  joinRequests: Map<string, OrgJoinRequest[]> = new Map();
+  roles: Map<string, OrgRole[]> = new Map();
+  activityLogs: Map<string, OrgActivityLog[]> = new Map();
+
+  async delete(id: string): Promise<void> {
+    this.organisations.delete(id);
+    this.joinRequests.delete(id);
+    this.roles.delete(id);
+    this.activityLogs.delete(id);
+  }
+
+  async listJoinRequests(orgId: string, status?: OrgJoinRequestStatus | "all"): Promise<OrgJoinRequest[]> {
+    const list = [...(this.joinRequests.get(orgId) ?? [])].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+    );
+    if (status && status !== "all") {
+      return list.filter((r) => r.status === status);
+    }
+    return list;
+  }
+
+  async findJoinRequestById(orgId: string, requestId: string): Promise<OrgJoinRequest | null> {
+    return (this.joinRequests.get(orgId) ?? []).find((r) => r.id === requestId) ?? null;
+  }
+
+  async findPendingJoinRequest(orgId: string, userId: string): Promise<OrgJoinRequest | null> {
+    return (
+      (this.joinRequests.get(orgId) ?? []).find(
+        (r) => r.userId === userId && r.status === "pending"
+      ) ?? null
+    );
+  }
+
+  async findLatestJoinRequest(orgId: string, userId: string): Promise<OrgJoinRequest | null> {
+    const list = (this.joinRequests.get(orgId) ?? [])
+      .filter((r) => r.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return list[0] ?? null;
+  }
+
+  async createJoinRequest(data: {
+    orgId: string;
+    userId: string;
+    status: OrgJoinRequestStatus;
+    reviewerId?: string | null;
+    reviewedAt?: Date | null;
+  }): Promise<OrgJoinRequest> {
+    const now = new Date();
+    const req: OrgJoinRequest = {
+      id: crypto.randomUUID(),
+      orgId: data.orgId,
+      userId: data.userId,
+      status: data.status,
+      reviewerId: data.reviewerId ?? null,
+      reviewedAt: data.reviewedAt ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const list = this.joinRequests.get(data.orgId) ?? [];
+    list.unshift(req);
+    this.joinRequests.set(data.orgId, list);
+    return req;
+  }
+
+  async updateJoinRequest(
+    orgId: string,
+    requestId: string,
+    data: { status: OrgJoinRequestStatus; reviewerId?: string | null; reviewedAt?: Date | null }
+  ): Promise<OrgJoinRequest | null> {
+    const list = this.joinRequests.get(orgId) ?? [];
+    const idx = list.findIndex((r) => r.id === requestId);
+    if (idx === -1) return null;
+    const updated: OrgJoinRequest = {
+      ...list[idx],
+      status: data.status,
+      reviewerId: data.reviewerId ?? null,
+      reviewedAt: data.reviewedAt ?? null,
+      updatedAt: new Date(),
+    };
+    list[idx] = updated;
+    return updated;
+  }
+
+  async listRoles(orgId: string): Promise<OrgRole[]> {
+    let list = this.roles.get(orgId);
+    if (!list || list.length === 0) {
+      const now = new Date();
+      list = [
+        {
+          id: crypto.randomUUID(),
+          orgId,
+          name: "Owner",
+          slug: "owner",
+          description: "Community owner with full, irrevocable administrative control.",
+          color: "#111111",
+          isSystem: true,
+          permissions: [
+            "events.view", "events.create", "events.edit", "events.delete",
+            "events.manage_registrations", "events.scan_attendance",
+            "announcements.view", "announcements.create", "announcements.edit", "announcements.delete",
+            "members.view", "members.invite", "members.manage_roles", "members.remove",
+            "community.edit_about", "community.manage_settings", "community.manage_join_requests",
+          ],
+          memberCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          orgId,
+          name: "CEO",
+          slug: "ceo",
+          description: "Full administrative access across community settings, members, events, and logs.",
+          color: "#0F172A",
+          isSystem: true,
+          permissions: [
+            "events.view", "events.create", "events.edit", "events.delete",
+            "events.manage_registrations", "events.scan_attendance",
+            "announcements.view", "announcements.create", "announcements.edit", "announcements.delete",
+            "members.view", "members.invite", "members.manage_roles", "members.remove",
+            "community.edit_about", "community.manage_settings", "community.manage_join_requests",
+          ],
+          memberCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          orgId,
+          name: "Lead",
+          slug: "lead",
+          description: "Can create and manage events, announcements, registrations, and join requests.",
+          color: "#2563EB",
+          isSystem: true,
+          permissions: [
+            "events.view", "events.create", "events.edit", "events.delete",
+            "events.manage_registrations", "events.scan_attendance",
+            "announcements.view", "announcements.create", "announcements.edit",
+            "members.view", "community.manage_join_requests",
+          ],
+          memberCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          orgId,
+          name: "Co-Lead",
+          slug: "co-lead",
+          description: "Assists leads with event operations, attendance scanning, and announcements.",
+          color: "#7C3AED",
+          isSystem: true,
+          permissions: [
+            "events.view", "events.create", "events.edit", "events.manage_registrations", "events.scan_attendance",
+            "announcements.view", "announcements.create", "announcements.edit", "members.view",
+          ],
+          memberCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          orgId,
+          name: "Member",
+          slug: "member",
+          description: "Standard community member with view access to events and announcements.",
+          color: "#6E6E73",
+          isSystem: true,
+          permissions: ["events.view", "announcements.view", "members.view"],
+          memberCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ];
+      this.roles.set(orgId, list);
+    }
+    return list;
+  }
+
+  async findRoleById(orgId: string, roleId: string): Promise<OrgRole | null> {
+    const list = await this.listRoles(orgId);
+    return list.find((r) => r.id === roleId) ?? null;
+  }
+
+  async findRoleBySlug(orgId: string, slug: string): Promise<OrgRole | null> {
+    const list = await this.listRoles(orgId);
+    return list.find((r) => r.slug.toLowerCase() === slug.toLowerCase()) ?? null;
+  }
+
+  async createRole(
+    orgId: string,
+    data: { name: string; slug: string; description?: string | null; color?: string; permissions: string[] }
+  ): Promise<OrgRole> {
+    const list = await this.listRoles(orgId);
+    if (list.some((r) => r.slug === data.slug)) {
+      throw new Error("Role with this slug already exists");
+    }
+    const now = new Date();
+    const role: OrgRole = {
+      id: crypto.randomUUID(),
+      orgId,
+      name: data.name,
+      slug: data.slug,
+      description: data.description ?? null,
+      color: data.color || "#6E6E73",
+      isSystem: false,
+      permissions: [...data.permissions],
+      memberCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    list.push(role);
+    this.roles.set(orgId, list);
+    return role;
+  }
+
+  async updateRole(
+    orgId: string,
+    roleId: string,
+    data: { name?: string; slug?: string; description?: string | null; color?: string; permissions?: string[] }
+  ): Promise<OrgRole | null> {
+    const list = await this.listRoles(orgId);
+    const idx = list.findIndex((r) => r.id === roleId);
+    if (idx === -1) return null;
+    const existing = list[idx];
+    const updated: OrgRole = {
+      ...existing,
+      ...(data.name !== undefined ? { name: data.name } : {}),
+      ...(data.slug !== undefined ? { slug: data.slug } : {}),
+      ...(data.description !== undefined ? { description: data.description } : {}),
+      ...(data.color !== undefined ? { color: data.color } : {}),
+      ...(data.permissions !== undefined ? { permissions: [...data.permissions] } : {}),
+      updatedAt: new Date(),
+    };
+    list[idx] = updated;
+    return updated;
+  }
+
+  async deleteRole(orgId: string, roleId: string): Promise<void> {
+    const list = await this.listRoles(orgId);
+    this.roles.set(
+      orgId,
+      list.filter((r) => r.id !== roleId)
+    );
+  }
+
+  async listActivityLogs(
+    orgId: string,
+    filters?: { action?: string; search?: string },
+    pagination?: PaginationOptions
+  ): Promise<PaginatedResult<OrgActivityLog>> {
+    const page = pagination?.page ?? 1;
+    const limit = pagination?.limit ?? 20;
+    const offset = (page - 1) * limit;
+    let list = [...(this.activityLogs.get(orgId) ?? [])].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+    );
+    if (filters?.action && filters.action !== "all") {
+      list = list.filter((l) => l.action === filters.action);
+    }
+    if (filters?.search && filters.search.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      list = list.filter(
+        (l) =>
+          l.summary.toLowerCase().includes(q) ||
+          (l.actorName || "").toLowerCase().includes(q) ||
+          (l.actorEmail || "").toLowerCase().includes(q) ||
+          l.action.toLowerCase().includes(q)
+      );
+    }
+    const total = list.length;
+    const totalPages = Math.ceil(total / limit);
+    return {
+      items: list.slice(offset, offset + limit),
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    };
+  }
+
+  async createActivityLog(data: Omit<OrgActivityLog, "id" | "createdAt">): Promise<OrgActivityLog> {
+    const log: OrgActivityLog = {
+      ...data,
+      id: crypto.randomUUID(),
+      createdAt: new Date(),
+    };
+    const list = this.activityLogs.get(data.orgId) ?? [];
+    list.unshift(log);
+    this.activityLogs.set(data.orgId, list);
+    return log;
   }
 }
 
@@ -609,6 +1006,64 @@ export class MemoryMemberRepo implements MemberRepo {
   async delete(id: string): Promise<void> {
     this.members.delete(id);
   }
+
+  async deleteByOrgAndUser(orgId: string, userId: string): Promise<void> {
+    for (const [id, m] of this.members.entries()) {
+      if (m.organisationId === orgId && m.userId === userId) {
+        this.members.delete(id);
+      }
+    }
+  }
+}
+
+export class MemoryOrgInviteRepo implements OrgInviteRepo {
+  invites: Map<string, OrgMemberInvite> = new Map();
+
+  async findById(id: string): Promise<OrgMemberInvite | null> {
+    return this.invites.get(id) ?? null;
+  }
+
+  async findPendingByOrgAndUser(orgId: string, userId: string): Promise<OrgMemberInvite | null> {
+    for (const inv of this.invites.values()) {
+      if (inv.orgId === orgId && inv.userId === userId && inv.status === "pending") {
+        return inv;
+      }
+    }
+    return null;
+  }
+
+  async findByOrg(orgId: string, status?: OrgMemberInviteStatus): Promise<OrgMemberInvite[]> {
+    return Array.from(this.invites.values())
+      .filter((inv) => inv.orgId === orgId && (!status || inv.status === status))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async create(data: Omit<OrgMemberInvite, "id" | "createdAt" | "respondedAt">): Promise<OrgMemberInvite> {
+    const id = crypto.randomUUID();
+    const inv: OrgMemberInvite = { ...data, id, createdAt: new Date(), respondedAt: null };
+    this.invites.set(id, inv);
+    return inv;
+  }
+
+  async updateStatus(id: string, status: OrgMemberInviteStatus): Promise<OrgMemberInvite> {
+    const inv = this.invites.get(id);
+    if (!inv) throw new Error("Invite not found");
+    inv.status = status;
+    inv.respondedAt = new Date();
+    return inv;
+  }
+
+  async delete(id: string): Promise<void> {
+    this.invites.delete(id);
+  }
+
+  async deleteRejectedByOrgAndUser(orgId: string, userId: string): Promise<void> {
+    for (const [id, inv] of this.invites.entries()) {
+      if (inv.orgId === orgId && inv.userId === userId && inv.status === "rejected") {
+        this.invites.delete(id);
+      }
+    }
+  }
 }
 
 export class MemoryNotificationRepo implements NotificationRepo {
@@ -623,10 +1078,24 @@ export class MemoryNotificationRepo implements NotificationRepo {
     filters?: { type?: NotificationType; filter?: "all" | "invites" | "general" },
     pagination?: PaginationOptions
   ): Promise<PaginatedResult<Notification>> {
-    let list = Array.from(this.notifications.values()).filter((n) => n.userId === userId);
+    let list = Array.from(this.notifications.values())
+      .reverse()
+      .filter((n) => n.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     if (filters?.type) list = list.filter((n) => n.type === filters.type);
-    else if (filters?.filter === "invites") list = list.filter((n) => n.type === "team_invite");
-    else if (filters?.filter === "general") list = list.filter((n) => n.type !== "team_invite");
+    else if (filters?.filter === "invites") list = list.filter((n) => n.type === "team_invite" || n.type === "org_invite");
+    else if (filters?.filter === "general") list = list.filter((n) => n.type !== "team_invite" && n.type !== "org_invite");
+
+    const seenOrgInviteOrgIds = new Set<string>();
+    list = list.map((n) => {
+      if (n.type === "org_invite" && n.orgId) {
+        if (seenOrgInviteOrgIds.has(n.orgId)) {
+          return { ...n, isRead: true };
+        }
+        seenOrgInviteOrgIds.add(n.orgId);
+      }
+      return n;
+    });
 
     const total = list.length;
     const page = pagination?.page ?? 1;
@@ -703,6 +1172,49 @@ export class MemoryNotificationRepo implements NotificationRepo {
     return count;
   }
 
+  async deleteByInviteId(inviteId: string): Promise<number> {
+    let count = 0;
+    for (const [id, n] of this.notifications.entries()) {
+      if (n.inviteId === inviteId) {
+        this.notifications.delete(id);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  async markReadByInviteId(
+    inviteId: string,
+    userId: string,
+    inviteStatus?: "pending" | "approved" | "rejected"
+  ): Promise<void> {
+    for (const n of this.notifications.values()) {
+      if (n.inviteId === inviteId && n.userId === userId) {
+        n.isRead = true;
+        if (inviteStatus) {
+          n.inviteStatus = inviteStatus;
+        }
+      }
+    }
+  }
+
+  async markOrgInvitesReadByOrgAndUser(
+    userId: string,
+    orgId: string,
+    excludeNotificationId?: string
+  ): Promise<void> {
+    for (const n of this.notifications.values()) {
+      if (
+        n.userId === userId &&
+        n.orgId === orgId &&
+        n.type === "org_invite" &&
+        (!excludeNotificationId || n.id !== excludeNotificationId)
+      ) {
+        n.isRead = true;
+      }
+    }
+  }
+
   async countUnread(userId: string): Promise<number> {
     return Array.from(this.notifications.values()).filter((n) => n.userId === userId && !n.isRead).length;
   }
@@ -719,6 +1231,14 @@ export class MemoryProfileRepo implements ProfileRepo {
     const trimmed = cklId.trim().toLowerCase();
     for (const p of this.profiles.values()) {
       if (p.cklId && p.cklId.trim().toLowerCase() === trimmed) return p;
+    }
+    return null;
+  }
+
+  async findByEmail(email: string): Promise<Profile | null> {
+    const trimmed = email.trim().toLowerCase();
+    for (const p of this.profiles.values()) {
+      if (p.email && p.email.trim().toLowerCase() === trimmed) return p;
     }
     return null;
   }
@@ -783,7 +1303,7 @@ export class MemoryPaymentRepo implements PaymentRepo {
 }
 
 export class MemoryTransactionRunner implements TransactionRunner {
-  constructor(private readonly uow: UnitOfWork) {}
+  constructor(private readonly uow: UnitOfWork) { }
 
   async run<T>(fn: (uow: UnitOfWork) => Promise<T>): Promise<T> {
     return fn(this.uow);

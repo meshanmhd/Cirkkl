@@ -5,6 +5,7 @@ export const UploadTargetTypeSchema = z.enum([
   "profile_image",
   "event_image",
   "payment_proof",
+  "org_image",
 ]);
 export type UploadTargetType = z.infer<typeof UploadTargetTypeSchema>;
 

@@ -1,17 +1,59 @@
-import { EventRepo, MemberRepo, TicketRepo, TransactionRunner } from "../ports/repositories";
-import { Event, EventStatus, Ticket } from "../ports/domain";
+import { EventRepo, MemberRepo, OrganisationRepo, TicketRepo, TransactionRunner } from "../ports/repositories";
+import { StorageProvider } from "../ports/storage.provider";
+import { Event, EventStatus, Organisation, Ticket } from "../ports/domain";
 import { CallerContext } from "./auth.service";
-import { assertPrivateEventAccess } from "./event-access";
+import { assertEventManagementAccess, assertPrivateEventAccess } from "./event-access";
 import { buildLocalDateTime, parseDateStr, parseTimeStr } from "./event-dates";
-import { badRequest, conflict, forbidden, notFound } from "../errors";
+import { badRequest, conflict, forbidden, notFound, unauthorized } from "../errors";
 
 export class EventService {
   constructor(
     private readonly eventRepo: EventRepo,
     private readonly ticketRepo: TicketRepo,
     private readonly transactionRunner: TransactionRunner,
-    private readonly memberRepo?: MemberRepo
+    private readonly memberRepo?: MemberRepo,
+    private readonly orgRepo?: OrganisationRepo,
+    private readonly storageProvider?: StorageProvider
   ) {}
+
+  private async resolveMediaUrl(val?: string | null): Promise<string | null> {
+    if (!val || typeof val !== "string") return null;
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/") || trimmed.startsWith("data:")) {
+      return trimmed;
+    }
+    return this.storageProvider ? await this.storageProvider.getPublicUrl(trimmed) : trimmed;
+  }
+
+  private async resolveSpeakers(speakers: any[] | undefined | null): Promise<any[]> {
+    if (!Array.isArray(speakers)) return [];
+    return Promise.all(
+      speakers.map(async (s) => ({
+        ...s,
+        imageUrl: s?.imageUrl ? await this.resolveMediaUrl(s.imageUrl) : undefined,
+      }))
+    );
+  }
+
+  private async resolveOrgBranding(
+    organisationId: string,
+    cache?: Map<string, Organisation | null>
+  ): Promise<{ name?: string; logoUrl: string | null; bannerUrl: string | null }> {
+    if (!this.orgRepo || !organisationId) {
+      return { logoUrl: null, bannerUrl: null };
+    }
+    let org = cache?.get(organisationId);
+    if (org === undefined) {
+      org = await this.orgRepo.findById(organisationId);
+      cache?.set(organisationId, org);
+    }
+    return {
+      name: org?.name,
+      logoUrl: await this.resolveMediaUrl(org?.logoUrl),
+      bannerUrl: await this.resolveMediaUrl(org?.bannerUrl),
+    };
+  }
 
   async listEvents(
     input: {
@@ -38,7 +80,8 @@ export class EventService {
       allowedOrgIds = Array.from(orgIds);
     }
     const res = await this.eventRepo.findPublicEvents({ ...input, allowedOrgIds });
-    const items = res.items.map((e) => this.mapToSummary(e));
+    const orgCache = new Map<string, Organisation | null>();
+    const items = await Promise.all(res.items.map((e) => this.enrichSummary(e, orgCache)));
     return {
       items,
       nextCursor: res.nextCursor,
@@ -58,33 +101,115 @@ export class EventService {
       this.eventRepo.findHosts(event.id),
     ]);
 
-    return this.mapToDetail(event, tickets, hosts);
+    return this.enrichDetail(event, tickets, hosts);
   }
 
   async getForOrg(id: string, caller: CallerContext): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
-
-    const event = await this.eventRepo.findOrgEvent(id, caller.orgId);
-    if (!event) {
-      throw notFound("Event not found for organisation");
-    }
+    const { event, role } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner", "manager", "volunteer", "viewer"],
+      this.eventRepo,
+      this.memberRepo,
+      this.orgRepo
+    );
 
     const [tickets, hosts] = await Promise.all([
       this.ticketRepo.findByEventId(event.id),
       this.eventRepo.findHosts(event.id),
     ]);
 
+    const detail = await this.enrichDetail(event, tickets, hosts);
     return {
-      ...this.mapToDetail(event, tickets, hosts),
-      orgId: caller.orgId,
+      ...detail,
+      orgId: event.organisationId,
+      myRole: role,
     };
+  }
+
+  async listManagedEvents(caller: CallerContext): Promise<{ items: any[] }> {
+    if (!caller?.userId) {
+      throw unauthorized("Authentication required");
+    }
+
+    const assigned = await this.eventRepo.findManagedByUser(caller.userId);
+    const orgNameCache = new Map<string, string>();
+    const items: any[] = [];
+
+    for (const { event, role } of assigned) {
+      if (this.memberRepo) {
+        const membership = await this.memberRepo.findByOrgAndUser(event.organisationId, caller.userId);
+        if (!membership) continue;
+      }
+
+      let orgName = orgNameCache.get(event.organisationId);
+      if (orgName === undefined) {
+        const org = this.orgRepo ? await this.orgRepo.findById(event.organisationId) : null;
+        orgName = org?.name || event.organizer || "Organisation";
+        orgNameCache.set(event.organisationId, orgName);
+      }
+
+      items.push({
+        id: event.id,
+        title: event.title,
+        slug: event.slug,
+        date: parseDateStr(event.startDate),
+        startDate: parseDateStr(event.startDate),
+        endDate: parseDateStr(event.endDate),
+        time: parseTimeStr(event.time),
+        endTime: parseTimeStr(event.endTime),
+        category: event.category || "General",
+        status: event.status,
+        visibility: event.visibility,
+        price: event.price || (event.isPaid ? "paid" : "free"),
+        organisationId: event.organisationId,
+        organisationName: orgName,
+        role,
+      });
+    }
+
+    return { items };
+  }
+
+  private async assertOrgPermission(caller: CallerContext, permission: "events.view" | "events.create" | "events.edit" | "events.delete"): Promise<string> {
+    if (!caller.orgId) {
+      throw forbidden("Organisation access required");
+    }
+    if (caller.role === "organiser" || caller.userId === caller.orgId) {
+      return caller.orgId;
+    }
+    if (this.orgRepo) {
+      const org = await this.orgRepo.findById(caller.orgId);
+      if (org?.ownerId === caller.userId) {
+        return caller.orgId;
+      }
+    }
+    if (this.memberRepo && this.orgRepo?.findRoleBySlug) {
+      const membership = await this.memberRepo.findByOrgAndUser(caller.orgId, caller.userId);
+      if (!membership) {
+        throw forbidden("Organisation membership required");
+      }
+      const role = await this.orgRepo.findRoleBySlug(caller.orgId, membership.role);
+      if (role && !role.permissions.includes(permission)) {
+        throw forbidden(`Missing required permission: ${permission}`);
+      }
+    }
+    return caller.orgId;
   }
 
   async createEvent(input: any, caller: CallerContext): Promise<any> {
     if (!caller.orgId || !caller.isOrgApproved) {
       throw forbidden("Approved organisation required to create events");
+    }
+    await this.assertOrgPermission(caller, "events.create");
+    if (this.orgRepo) {
+      const org = await this.orgRepo.findById(caller.orgId);
+      if (org?.isArchived) {
+        throw badRequest("This community is archived. Unarchive it before hosting new events.");
+      }
+      if (org?.isDisabled) {
+        throw badRequest("This community is disabled. Reactivate it before hosting new events.");
+      }
     }
 
     const normDate = parseDateStr(input.date);
@@ -150,9 +275,9 @@ export class EventService {
       isTeamEvent: Boolean(input.isTeamEvent),
       minTeamSize: input.teamMinSize ?? 1,
       maxTeamSize: input.teamMaxSize ?? 1,
-      bannerUrl: input.imageKey ?? null,
-      posterUrl: input.posterImageKey ?? null,
-      speakers: input.speakers ?? [],
+      bannerUrl: await this.resolveMediaUrl(input.imageKey),
+      posterUrl: await this.resolveMediaUrl(input.posterImageKey),
+      speakers: await this.resolveSpeakers(input.speakers),
       customFields: input.customFields ?? [],
       hosts: input.hosts ?? [],
     });
@@ -180,22 +305,20 @@ export class EventService {
     }
 
     const hosts = await this.eventRepo.findHosts(created.id);
-    return this.mapToDetail(created, tickets, hosts);
+    return this.enrichDetail(created, tickets, hosts);
   }
 
   async updateEvent(id: string, input: any, caller: CallerContext): Promise<any> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
-
-    const existing = await this.eventRepo.findById(id);
-    if (!existing) {
-      throw notFound("Event not found");
-    }
-
-    if (existing.organisationId !== caller.orgId) {
-      throw forbidden("You do not own this event");
-    }
+    const { event: existing } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner", "manager"],
+      this.eventRepo,
+      this.memberRepo,
+      this.orgRepo,
+      "events.edit"
+    );
+    await this.assertOrgPermission(caller, "events.edit");
 
     const effStartDate = input.date !== undefined ? (parseDateStr(input.date) || "") : (parseDateStr(existing.startDate) || "");
     const effEndDate = input.endDate !== undefined ? (parseDateStr(input.endDate) || "") : (parseDateStr(existing.endDate) || "");
@@ -281,9 +404,9 @@ export class EventService {
       if (input.isTeamEvent !== undefined) updateData.isTeamEvent = Boolean(input.isTeamEvent);
       if (input.teamMinSize !== undefined) updateData.minTeamSize = input.teamMinSize;
       if (input.teamMaxSize !== undefined) updateData.maxTeamSize = input.teamMaxSize;
-      if (input.imageKey !== undefined) updateData.bannerUrl = input.imageKey;
-      if (input.posterImageKey !== undefined) updateData.posterUrl = input.posterImageKey;
-      if (input.speakers !== undefined) updateData.speakers = input.speakers;
+      if (input.imageKey !== undefined) updateData.bannerUrl = await this.resolveMediaUrl(input.imageKey);
+      if (input.posterImageKey !== undefined) updateData.posterUrl = await this.resolveMediaUrl(input.posterImageKey);
+      if (input.speakers !== undefined) updateData.speakers = await this.resolveSpeakers(input.speakers);
       if (input.customFields !== undefined) updateData.customFields = input.customFields;
       if (input.hosts !== undefined) updateData.hosts = input.hosts;
 
@@ -295,6 +418,7 @@ export class EventService {
 
       if (input.tickets && Array.isArray(input.tickets)) {
         const existingTickets = await uow.ticketRepo.findByEventId(id);
+        const existingById = new Map(existingTickets.map((t) => [t.id, t]));
         const incomingIds = new Set(input.tickets.filter((t: any) => t.id).map((t: any) => t.id));
 
         for (const existingTicket of existingTickets) {
@@ -310,7 +434,7 @@ export class EventService {
         for (const incomingTicket of input.tickets) {
           const qty = incomingTicket.quantity != null && !isNaN(incomingTicket.quantity) ? incomingTicket.quantity : null;
           const isUnlimited = incomingTicket.unlimited ?? qty == null;
-          if (incomingTicket.id) {
+          if (incomingTicket.id && existingById.has(incomingTicket.id)) {
             await uow.ticketRepo.update(incomingTicket.id, {
               name: incomingTicket.name,
               price: incomingTicket.price,
@@ -337,43 +461,39 @@ export class EventService {
         uow.eventRepo.findHosts(id),
       ]);
 
-      return this.mapToDetail(updatedEvent, tickets, hosts);
+      return this.enrichDetail(updatedEvent, tickets, hosts);
     });
   }
 
   async deleteEvent(id: string, caller: CallerContext): Promise<{ success: boolean }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const { event } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner", "manager"],
+      this.eventRepo,
+      this.memberRepo,
+      this.orgRepo,
+      "events.delete"
+    );
+    await this.assertOrgPermission(caller, "events.delete");
 
-    const event = await this.eventRepo.findById(id);
-    if (!event) {
-      throw notFound("Event not found");
-    }
-
-    if (event.organisationId !== caller.orgId) {
-      throw forbidden("You do not own this event");
-    }
-
-    await this.eventRepo.delete(id);
+    await this.eventRepo.delete(event.id);
     return { success: true };
   }
 
   async updateEventStatus(id: string, status: EventStatus, caller: CallerContext): Promise<{ success: boolean; status: EventStatus }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const { event } = await assertEventManagementAccess(
+      id,
+      caller,
+      ["owner", "manager"],
+      this.eventRepo,
+      this.memberRepo,
+      this.orgRepo,
+      "events.edit"
+    );
+    await this.assertOrgPermission(caller, "events.edit");
 
-    const event = await this.eventRepo.findById(id);
-    if (!event) {
-      throw notFound("Event not found");
-    }
-
-    if (event.organisationId !== caller.orgId) {
-      throw forbidden("You do not own this event");
-    }
-
-    const updated = await this.eventRepo.update(id, { status });
+    const updated = await this.eventRepo.update(event.id, { status });
     return { success: true, status: updated.status };
   }
 
@@ -381,11 +501,9 @@ export class EventService {
     filters: { search?: string; status?: string; cursor?: string; limit?: number },
     caller: CallerContext
   ): Promise<{ items: any[]; nextCursor: string | null }> {
-    if (!caller.orgId) {
-      throw forbidden("Organisation access required");
-    }
+    const orgId = await this.assertOrgPermission(caller, "events.view");
 
-    const res = await this.eventRepo.findOrgEvents(caller.orgId, filters);
+    const res = await this.eventRepo.findOrgEvents(orgId, filters);
     const items = res.items.map((e) => ({
       id: e.id,
       title: e.title,
@@ -405,6 +523,37 @@ export class EventService {
     return {
       items,
       nextCursor: res.nextCursor,
+    };
+  }
+
+  private async enrichSummary(event: Event, orgCache?: Map<string, Organisation | null>): Promise<any> {
+    const [imageUrl, posterUrl, branding] = await Promise.all([
+      this.resolveMediaUrl(event.bannerUrl),
+      this.resolveMediaUrl(event.posterUrl),
+      this.resolveOrgBranding(event.organisationId, orgCache),
+    ]);
+    return {
+      ...this.mapToSummary(event),
+      organizer: branding.name || event.organizer || "",
+      organizerLogoUrl: branding.logoUrl,
+      organizerBannerUrl: branding.bannerUrl,
+      image: imageUrl || "",
+      posterImage: posterUrl,
+    };
+  }
+
+  private async enrichDetail(event: Event, tickets: Ticket[], hosts: any[]): Promise<any> {
+    const [summary, speakers, ticketUsageFlags] = await Promise.all([
+      this.enrichSummary(event),
+      this.resolveSpeakers(event.speakers),
+      Promise.all(tickets.map((t) => this.ticketRepo.hasRegistrationsOrPayments(t.id))),
+    ]);
+    const base = this.mapToDetail(event, tickets, hosts, ticketUsageFlags);
+    return {
+      ...base,
+      ...summary,
+      speakers,
+      organisationId: event.organisationId,
     };
   }
 
@@ -436,7 +585,7 @@ export class EventService {
     };
   }
 
-  private mapToDetail(event: Event, tickets: Ticket[], hosts: any[]): any {
+  private mapToDetail(event: Event, tickets: Ticket[], hosts: any[], ticketUsageFlags?: boolean[]): any {
     return {
       ...this.mapToSummary(event),
       description: event.description,
@@ -461,12 +610,13 @@ export class EventService {
       customFields: event.customFields || [],
       speakers: event.speakers || [],
       hosts: hosts || [],
-      ticketTypes: tickets.map((t) => ({
+      ticketTypes: tickets.map((t, idx) => ({
         id: t.id,
         name: t.name,
         price: t.price,
         quantity: t.totalQuantity != null && !isNaN(t.totalQuantity) ? t.totalQuantity : null,
         unlimited: t.unlimited ?? (t.totalQuantity == null || isNaN(t.totalQuantity)),
+        hasRegistrationsOrPayments: ticketUsageFlags ? Boolean(ticketUsageFlags[idx]) : false,
       })),
       totalRegistrations: 0,
       isFull: false,
